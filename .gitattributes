@@ -1,0 +1,3 @@
+# Godot 프로젝트는 LF 줄바꿈으로 통일
+* text=auto eol=lf
+*.png binary

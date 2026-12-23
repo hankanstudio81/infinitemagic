@@ -1,0 +1,62 @@
+{
+ "name": "demon_shaman",
+ "size": 16,
+ "frames": [
+  {
+   "name": "걷기 1",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "걷기 2",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "걷기 3",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "걷기 4",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "조준(지팡이 듦)",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "시전",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "idle",
+   "from": 4,
+   "to": 4
+  },
+  {
+   "name": "attack",
+   "from": 5,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#5a1a2aff",
+  "2": "#a0303aff",
+  "4": "#54307aff",
+  "5": "#a89878ff",
+  "7": "#c88cffff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

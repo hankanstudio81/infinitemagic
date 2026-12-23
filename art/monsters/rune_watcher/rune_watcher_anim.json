@@ -1,0 +1,54 @@
+{
+ "name": "rune_watcher",
+ "size": 16,
+ "frames": [
+  {
+   "name": "떠다님 1",
+   "ms": 170,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 2",
+   "ms": 170,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 3",
+   "ms": 170,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 4",
+   "ms": 170,
+   "advance_px": 1
+  },
+  {
+   "name": "눈 번쩍 (시전)",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "attack",
+   "from": 4,
+   "to": 4
+  }
+ ],
+ "palette": {
+  "1": "#2e3448ff",
+  "2": "#565e78ff",
+  "3": "#8a94b0ff",
+  "4": "#1e2230ff",
+  "5": "#e8ecf8ff",
+  "6": "#ff4d4dff",
+  "7": "#5ce1ffff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

@@ -1,0 +1,44 @@
+{
+ "name": "great_elemental",
+ "size": 24,
+ "frames": [
+  {
+   "name": "떠다님 1",
+   "ms": 180,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 2",
+   "ms": 180,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 3",
+   "ms": 180,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 4",
+   "ms": 180,
+   "advance_px": 1
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#1e4a5aff",
+  "2": "#3a8a9aff",
+  "3": "#8ae0e0ff",
+  "4": "#2a5a6aff",
+  "5": "#e0fff8ff",
+  "6": "#fff3b0ff",
+  "7": "#ffffffff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

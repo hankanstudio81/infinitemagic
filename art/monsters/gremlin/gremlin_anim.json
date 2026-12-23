@@ -1,0 +1,43 @@
+{
+ "name": "gremlin",
+ "size": 16,
+ "frames": [
+  {
+   "name": "가까운 발 디딤",
+   "ms": 40,
+   "advance_px": 7
+  },
+  {
+   "name": "날기 1",
+   "ms": 40,
+   "advance_px": 0
+  },
+  {
+   "name": "먼 발 디딤",
+   "ms": 40,
+   "advance_px": 7
+  },
+  {
+   "name": "날기 2",
+   "ms": 40,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#263a26ff",
+  "2": "#4f7a45ff",
+  "3": "#8ab878ff",
+  "4": "#2a1a10ff",
+  "5": "#f2e6c8ff",
+  "6": "#fff3b0ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

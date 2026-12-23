@@ -1,0 +1,42 @@
+{
+ "name": "mud_doll",
+ "size": 16,
+ "frames": [
+  {
+   "name": "눌림",
+   "ms": 60,
+   "advance_px": 0
+  },
+  {
+   "name": "뛰어오름",
+   "ms": 60,
+   "advance_px": 0
+  },
+  {
+   "name": "공중",
+   "ms": 60,
+   "advance_px": 6
+  },
+  {
+   "name": "착지",
+   "ms": 60,
+   "advance_px": 6
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#3b2a1aff",
+  "2": "#7a5434ff",
+  "3": "#b07c4aff",
+  "5": "#6b8f3aff",
+  "6": "#fff3b0ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

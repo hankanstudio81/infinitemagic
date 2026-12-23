@@ -1,0 +1,43 @@
+{
+ "name": "ghoul",
+ "size": 16,
+ "frames": [
+  {
+   "name": "앞발 디딤",
+   "ms": 55,
+   "advance_px": 4
+  },
+  {
+   "name": "모음",
+   "ms": 55,
+   "advance_px": 4
+  },
+  {
+   "name": "뒷발 디딤",
+   "ms": 55,
+   "advance_px": 4
+  },
+  {
+   "name": "모음 2",
+   "ms": 55,
+   "advance_px": 4
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#3d4a3aff",
+  "2": "#7a8c6aff",
+  "3": "#b5c4a0ff",
+  "4": "#3a2c3eff",
+  "5": "#ece4ccff",
+  "6": "#fff3b0ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

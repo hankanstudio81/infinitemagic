@@ -1,0 +1,53 @@
+{
+ "name": "crystal_turret",
+ "size": 16,
+ "frames": [
+  {
+   "name": "맥동 1",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "맥동 2",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "맥동 3",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "맥동 4",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "발사",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "attack",
+   "from": 4,
+   "to": 4
+  }
+ ],
+ "palette": {
+  "1": "#3a2a6eff",
+  "2": "#6e5ac8ff",
+  "3": "#b8a8ffff",
+  "4": "#3a3440ff",
+  "5": "#7a7480ff",
+  "7": "#e0fbffff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

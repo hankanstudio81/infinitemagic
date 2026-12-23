@@ -52,24 +52,317 @@ const RANK_DATA := [
 	{"hp": 40.0, "scale": 2.2, "contact": 2.5, "xp": 60, "traits": T_STEADY | T_UNSTOPPABLE},
 ]
 
+# 걷기 시트 애니메이션 (Aseprite에서 내보낸 가로 시트, 한 칸 cell×cell).
+#  ms : 프레임별 표시 시간 (작가가 정한 기준 속도에서)
+#  adv: 그 프레임으로 넘어올 때 몸이 앞으로 가는 거리(px). 디딘 발이 땅에서 미끄러지지 않게
+#       이동 속도를 프레임마다 adv에 맞춘다 (EnemyManager가 거리 기반으로 재생).
+#  offset_y: 스프라이트를 위로 올려 발이 판정 원 아래쪽에 오게 한다
+const ANIM_ZOMBIE := {
+	"sheet": "res://assets/sprites/monsters/zombie.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [64.0, 39.0, 39.0, 54.0, 39.0, 39.0, 43.0, 43.0],
+	"adv": [0.0, 1.0, 1.0, 0.0, 2.0, 1.0, 1.0, 1.0],
+}
+# 들개 질주: 한 주기 24px / 300ms (= 80px/s). 날아오른 프레임(3·6번째)에서 크게 나아간다.
+const ANIM_DOG := {
+	"sheet": "res://assets/sprites/monsters/dog.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [50.0, 50.0, 50.0, 50.0, 50.0, 50.0],
+	"adv": [4.0, 3.0, 6.0, 4.0, 3.0, 4.0],
+}
+# 해골 궁수: 걷기 6칸(한 주기 12px / 318ms ≈ 38px/s) + 7번째 칸 겨눔(멈춰 있을 때) + 8번째 칸 쏨(쏜 뒤 0.25초)
+const ANIM_SKELETON_ARCHER := {
+	"sheet": "res://assets/sprites/monsters/skeleton_archer.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [53.0, 53.0, 53.0, 53.0, 53.0, 53.0],
+	"adv": [2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
+	"idle": 6, "attack": 7, "attack_s": 0.25,
+	"muzzle": [9.0, -6.0],
+}
+# 화염 임프: 날갯짓 4칸(80ms씩, 늘 같은 박자) + 5번째 칸 불꽃 던짐(쏜 뒤 0.3초). 떠 있으니 발 맞춤 없음
+const ANIM_IMP := {
+	"sheet": "res://assets/sprites/monsters/imp.png", "cell": 16, "offset_y": -2.0,
+	"ms":  [80.0, 80.0, 80.0, 80.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"attack": 4, "attack_s": 0.3, "glide": true,
+	"muzzle": [7.0, -5.0],
+}
+# 서리 정령: 떠다니기 6칸(100ms씩, 늘 같은 박자). 몸이 흔들리고 주먹과 얼음 조각이 따로 움직인다
+const ANIM_FROST := {
+	"sheet": "res://assets/sprites/monsters/frost_spirit.png", "cell": 24, "offset_y": -3.0,
+	"ms":  [100.0, 100.0, 100.0, 100.0, 100.0, 100.0],
+	"adv": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+	"glide": true,
+}
+# 바위 골렘: 쿵쿵 걷기 6칸, 한 주기 12px / 462ms (= 26px/s). 디딜 때 몸이 내려앉는다
+const ANIM_GOLEM := {
+	"sheet": "res://assets/sprites/monsters/rock_golem.png", "cell": 32, "offset_y": -4.0,
+	"ms":  [77.0, 77.0, 77.0, 77.0, 77.0, 77.0],
+	"adv": [2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
+}
+
+# 동굴 박쥐: 날갯짓 4칸(60ms씩, 늘 같은 박자). 정면 그림이라 좌우 반전 영향 없음
+const ANIM_BAT := {
+	"sheet": "res://assets/sprites/monsters/cave_bat.png", "cell": 16, "offset_y": -3.0,
+	"ms":  [60.0, 60.0, 60.0, 60.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"glide": true,
+}
+# 진흙 인형: 통통 뛰기 4칸(60ms씩), 한 번에 12px / 240ms (= 50px/s). 땅에 닿은 칸에서는 멈춘다
+const ANIM_MUD := {
+	"sheet": "res://assets/sprites/monsters/mud_doll.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [60.0, 60.0, 60.0, 60.0],
+	"adv": [0.0, 0.0, 6.0, 6.0],
+}
+# 해골 병사: 걷기 6칸, 한 주기 12px / 270ms (≈ 44px/s). 칼과 둥근 방패
+const ANIM_SKELETON_SOLDIER := {
+	"sheet": "res://assets/sprites/monsters/skeleton_soldier.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [45.0, 45.0, 45.0, 45.0, 45.0, 45.0],
+	"adv": [2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
+}
+# 멧돼지: 대각 걸음 4칸, 한 주기 12px / 220ms (≈ 55px/s)
+const ANIM_BOAR := {
+	"sheet": "res://assets/sprites/monsters/boar.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [55.0, 55.0, 55.0, 55.0],
+	"adv": [3.0, 3.0, 3.0, 3.0],
+}
+# 독침 거미: 종종걸음 4칸, 한 주기 8px / 168ms (≈ 48px/s) + 5번째 칸 겨눔(멈춤) + 6번째 칸 독침 쏨
+const ANIM_SPIDER := {
+	"sheet": "res://assets/sprites/monsters/venom_spider.png", "cell": 24, "offset_y": -3.0,
+	"ms":  [42.0, 42.0, 42.0, 42.0],
+	"adv": [2.0, 2.0, 2.0, 2.0],
+	"idle": 4, "attack": 5, "attack_s": 0.25,
+	"muzzle": [6.0, -3.0],
+}
+# 그렘린: 달리기 4칸(40ms씩), 딛는 칸에서는 멈추고 나는 칸에서 7px (한 주기 14px / 160ms ≈ 87px/s)
+const ANIM_GREMLIN := {
+	"sheet": "res://assets/sprites/monsters/gremlin.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [40.0, 40.0, 40.0, 40.0],
+	"adv": [7.0, 0.0, 7.0, 0.0],
+}
+# 위습: 일렁임 4칸(90ms씩, 늘 같은 박자) + 5번째 칸 번쩍(쏜 뒤 0.3초). 떠다님
+const ANIM_WISP := {
+	"sheet": "res://assets/sprites/monsters/wisp.png", "cell": 16, "offset_y": -3.0,
+	"ms":  [90.0, 90.0, 90.0, 90.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"attack": 4, "attack_s": 0.3, "glide": true,
+	"muzzle": [0.0, -3.0],
+}
+# 바람 원소 핵: 고리 회전 6칸(100ms씩, 늘 같은 박자) + 7번째 칸 빛남(쏜 뒤 0.25초). 떠다니는 포탑
+const ANIM_WIND_CORE := {
+	"sheet": "res://assets/sprites/monsters/wind_core.png", "cell": 24, "offset_y": -2.0,
+	"ms":  [100.0, 100.0, 100.0, 100.0, 100.0, 100.0],
+	"adv": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+	"attack": 6, "attack_s": 0.25, "glide": true,
+	"muzzle": [0.0, -2.0],
+}
+const ANIM_WRAITH := {
+	"sheet": "res://assets/sprites/monsters/wraith.png", "cell": 16, "offset_y": -3.0,
+	"ms":  [110.0, 110.0, 110.0, 110.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"attack": 4, "attack_s": 0.3, "glide": true,
+	"muzzle": [0.0, -4.0],
+}
+const ANIM_GHOUL := {
+	"sheet": "res://assets/sprites/monsters/ghoul.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [55.0, 55.0, 55.0, 55.0],
+	"adv": [4.0, 4.0, 4.0, 4.0],
+}
+const ANIM_SPIKE_LIZARD := {
+	"sheet": "res://assets/sprites/monsters/spike_lizard.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [55.0, 55.0, 55.0, 55.0],
+	"adv": [2.0, 2.0, 2.0, 2.0],
+	"idle": 4, "attack": 5, "attack_s": 0.3,
+	"muzzle": [6.0, -3.0],
+}
+const ANIM_HELLHOUND := {
+	"sheet": "res://assets/sprites/monsters/hellhound.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [50.0, 50.0, 50.0, 50.0, 50.0, 50.0],
+	"adv": [4.0, 3.0, 6.0, 4.0, 3.0, 4.0],
+}
+const ANIM_CRYSTAL_TURRET := {
+	"sheet": "res://assets/sprites/monsters/crystal_turret.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [150.0, 150.0, 150.0, 150.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"attack": 4, "attack_s": 0.25, "glide": true,
+	"muzzle": [0.0, -8.0],
+}
+const ANIM_DEMON_SHAMAN := {
+	"sheet": "res://assets/sprites/monsters/demon_shaman.png", "cell": 16, "offset_y": -1.0,
+	"ms":  [55.0, 55.0, 55.0, 55.0],
+	"adv": [2.0, 2.0, 2.0, 2.0],
+	"idle": 4, "attack": 5, "attack_s": 0.3,
+	"muzzle": [5.0, -6.0],
+}
+const ANIM_HELL_KNIGHT := {
+	"sheet": "res://assets/sprites/monsters/hell_knight.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [50.0, 50.0, 50.0, 50.0],
+	"adv": [2.0, 1.0, 2.0, 1.0],
+}
+const ANIM_WOLF_ALPHA := {
+	"sheet": "res://assets/sprites/monsters/wolf_alpha.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [60.0, 60.0, 60.0, 60.0, 60.0, 60.0],
+	"adv": [4.0, 3.0, 5.0, 4.0, 3.0, 3.0],
+}
+const ANIM_CORPSE_GIANT := {
+	"sheet": "res://assets/sprites/monsters/corpse_giant.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [60.0, 60.0, 60.0, 60.0],
+	"adv": [2.0, 1.0, 2.0, 1.0],
+}
+const ANIM_LICH := {
+	"sheet": "res://assets/sprites/monsters/lich.png", "cell": 16, "offset_y": -3.0,
+	"ms":  [120.0, 120.0, 120.0, 120.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"attack": 4, "attack_s": 0.35, "glide": true,
+	"muzzle": [4.0, -8.0],
+}
+const ANIM_IRON_GOLEM := {
+	"sheet": "res://assets/sprites/monsters/iron_golem.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [68.0, 68.0, 68.0, 68.0],
+	"adv": [2.0, 1.0, 2.0, 1.0],
+}
+const ANIM_GREAT_ELEMENTAL := {
+	"sheet": "res://assets/sprites/monsters/great_elemental.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [180.0, 180.0, 180.0, 180.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"glide": true,
+}
+const ANIM_GOLEM_COLOSSUS := {
+	"sheet": "res://assets/sprites/monsters/golem_colossus.png", "cell": 32, "offset_y": -4.0,
+	"ms":  [111.0, 111.0, 111.0, 111.0, 111.0, 111.0],
+	"adv": [2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
+}
+const ANIM_ARCHDEMON := {
+	"sheet": "res://assets/sprites/monsters/archdemon.png", "cell": 24, "offset_y": -4.0,
+	"ms":  [54.0, 54.0, 54.0, 54.0],
+	"adv": [2.0, 1.0, 2.0, 1.0],
+	"idle": 4, "attack": 5, "attack_s": 0.35,
+	"muzzle": [9.0, -8.0],
+}
+const ANIM_RUNE_WATCHER := {
+	"sheet": "res://assets/sprites/monsters/rune_watcher.png", "cell": 16, "offset_y": -3.0,
+	"ms":  [170.0, 170.0, 170.0, 170.0],
+	"adv": [1.0, 1.0, 1.0, 1.0],
+	"attack": 4, "attack_s": 0.35, "glide": true,
+	"muzzle": [0.0, -6.0],
+}
 # 몬스터 종류. EnemyManager.Type 순서와 같다.
 #  shot: 원거리/마법 공격 {range 유지 거리, cd 재사용, dmg, speed, radius}
 const TYPES := [
 	{"name": "좀비",      "race": Race.UNDEAD,    "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.MEDIUM,
-	 "hp": 30.0,  "speed": 42.0, "contact": 8.0,  "traits": 0, "body": Color("8c2f39")},
+	 "hp": 40.0,  "speed": 20.0, "contact": 8.0,  "traits": 0, "body": Color("8c2f39"),
+	 "anim": ANIM_ZOMBIE},
 	{"name": "들개",      "race": Race.BEAST,     "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.SMALL,
-	 "hp": 14.0,  "speed": 78.0, "contact": 5.0,  "traits": T_SWIFT, "body": Color("4f772d")},
+	 "hp": 14.0,  "speed": 78.0, "contact": 5.0,  "traits": T_SWIFT, "body": Color("8f6a42"),
+	 "anim": ANIM_DOG},
 	{"name": "바위 골렘", "race": Race.CONSTRUCT, "element": E.EARTH,     "attack": Attack.MELEE,  "size": Size.LARGE,
-	 "hp": 180.0, "speed": 26.0, "contact": 18.0, "traits": T_ARMORED | T_STEADY, "body": Color("5c5470")},
+	 "hp": 180.0, "speed": 26.0, "contact": 18.0, "traits": T_ARMORED | T_STEADY, "body": Color("5c5470"),
+	 "anim": ANIM_GOLEM},
 	{"name": "해골 궁수", "race": Race.UNDEAD,    "element": NO_ELEMENT,  "attack": Attack.RANGED, "size": Size.MEDIUM,
-	 "hp": 22.0,  "speed": 38.0, "contact": 4.0,  "traits": 0, "body": Color("cfc7b0"),
+	 "hp": 22.0,  "speed": 38.0, "contact": 4.0,  "traits": 0, "body": Color("b5ad98"), "anim": ANIM_SKELETON_ARCHER,
 	 "shot": {"range": 120.0, "cd": 2.2, "dmg": 6.0, "speed": 150.0, "radius": 3.0}},
 	{"name": "화염 임프", "race": Race.DEMON,     "element": E.FIRE,      "attack": Attack.MAGIC,  "size": Size.SMALL,
-	 "hp": 18.0,  "speed": 46.0, "contact": 4.0,  "traits": 0, "body": Color("e85d04"),
+	 "hp": 18.0,  "speed": 46.0, "contact": 4.0,  "traits": 0, "body": Color("e8501a"), "anim": ANIM_IMP,
 	 "shot": {"range": 150.0, "cd": 3.2, "dmg": 11.0, "speed": 80.0, "radius": 5.0}},
 	{"name": "서리 정령", "race": Race.ELEMENTAL, "element": E.ICE,       "attack": Attack.MELEE,  "size": Size.MEDIUM,
-	 "hp": 40.0,  "speed": 34.0, "contact": 10.0, "traits": T_STEADY, "body": Color("5ce1e6")},
+	 "hp": 40.0,  "speed": 34.0, "contact": 10.0, "traits": T_STEADY, "body": Color("3fa9c9"),
+	 "anim": ANIM_FROST},
+	{"name": "동굴 박쥐", "race": Race.BEAST,     "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.SMALL,
+	 "hp": 8.0,   "speed": 95.0, "contact": 3.0,  "traits": T_SWIFT, "body": Color("7a62a0"),
+	 "anim": ANIM_BAT, "xp": 1, "spawn": [20.0, 0.10]},
+	{"name": "진흙 인형",  "race": Race.CONSTRUCT, "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.SMALL,
+	 "hp": 16.0,  "speed": 50.0, "contact": 5.0,  "traits": T_REGEN, "body": Color("7a5434"),
+	 "anim": ANIM_MUD, "xp": 1, "spawn": [10.0, 0.06]},
+	{"name": "해골 병사",  "race": Race.UNDEAD,    "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.MEDIUM,
+	 "hp": 26.0,  "speed": 44.0, "contact": 7.0,  "traits": T_ARMORED, "body": Color("b5ad98"),
+	 "anim": ANIM_SKELETON_SOLDIER, "xp": 2, "spawn": [90.0, 0.06]},
+	{"name": "멧돼지",    "race": Race.BEAST,     "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.MEDIUM,
+	 "hp": 38.0,  "speed": 55.0, "contact": 9.0,  "traits": T_STEADY, "body": Color("6e4630"),
+	 "anim": ANIM_BOAR, "xp": 3, "spawn": [100.0, 0.05]},
+	{"name": "독침 거미",  "race": Race.BEAST,     "element": NO_ELEMENT,  "attack": Attack.RANGED, "size": Size.MEDIUM,
+	 "hp": 24.0,  "speed": 48.0, "contact": 5.0,  "traits": 0, "body": Color("453564"),
+	 "shot": {"range": 110.0, "cd": 2.2, "dmg": 6.0, "speed": 130.0, "radius": 3.0, "look": "venom"},
+	 "anim": ANIM_SPIDER, "xp": 2, "spawn": [110.0, 0.05]},
+	{"name": "그렘린",    "race": Race.DEMON,     "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.SMALL,
+	 "hp": 12.0,  "speed": 85.0, "contact": 4.0,  "traits": T_SWIFT, "body": Color("4f7a45"),
+	 "anim": ANIM_GREMLIN, "xp": 1, "spawn": [120.0, 0.06]},
+	{"name": "번개 위습",  "race": Race.ELEMENTAL, "element": E.LIGHTNING, "attack": Attack.MAGIC,  "size": Size.SMALL,
+	 "hp": 12.0,  "speed": 70.0, "contact": 3.0,  "traits": T_SWIFT, "body": Color("7f5af0"),
+	 "shot": {"range": 130.0, "cd": 3.0, "dmg": 9.0, "speed": 90.0, "radius": 4.0, "look": "spark"},
+	 "anim": ANIM_WISP, "xp": 3, "spawn": [240.0, 0.05]},
+	{"name": "바람 원소 핵", "race": Race.ELEMENTAL, "element": E.WIND,      "attack": Attack.RANGED, "size": Size.MEDIUM,
+	 "hp": 36.0,  "speed": 30.0, "contact": 6.0,  "traits": T_ARMORED, "body": Color("57cc99"),
+	 "shot": {"range": 160.0, "cd": 1.6, "dmg": 6.0, "speed": 140.0, "radius": 3.0, "look": "gale"},
+	 "anim": ANIM_WIND_CORE, "xp": 3, "spawn": [260.0, 0.04]},
+	{"name": "망령",      "race": Race.UNDEAD,    "element": NO_ELEMENT,  "attack": Attack.MAGIC,  "size": Size.SMALL,
+	 "hp": 16.0,  "speed": 60.0, "contact": 4.0,  "traits": T_SWIFT, "body": Color("9a9ab0"),
+	 "shot": {"range": 140.0, "cd": 3.0, "dmg": 9.0, "speed": 90.0, "radius": 4.0, "look": "soul"},
+	 "anim": ANIM_WRAITH, "xp": 3, "spawn": [280.0, 0.04]},
+	{"name": "구울",      "race": Race.UNDEAD,    "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.MEDIUM,
+	 "hp": 34.0,  "speed": 70.0, "contact": 8.0,  "traits": T_SWIFT | T_REGEN, "body": Color("7a8c6a"),
+	 "anim": ANIM_GHOUL, "xp": 3, "spawn": [300.0, 0.05]},
+	{"name": "가시 도마뱀", "race": Race.BEAST,     "element": NO_ELEMENT,  "attack": Attack.RANGED, "size": Size.MEDIUM,
+	 "hp": 32.0,  "speed": 36.0, "contact": 6.0,  "traits": T_ARMORED, "body": Color("4f9a6e"),
+	 "shot": {"range": 120.0, "cd": 2.4, "dmg": 7.0, "speed": 120.0, "radius": 3.0, "look": "spike"},
+	 "anim": ANIM_SPIKE_LIZARD, "xp": 3, "spawn": [320.0, 0.05]},
+	{"name": "지옥견",    "race": Race.DEMON,     "element": E.FIRE,      "attack": Attack.MELEE,  "size": Size.MEDIUM,
+	 "hp": 36.0,  "speed": 80.0, "contact": 9.0,  "traits": T_SWIFT, "body": Color("8a3430"),
+	 "anim": ANIM_HELLHOUND, "xp": 3, "spawn": [340.0, 0.05]},
+	{"name": "수정 포탑", "race": Race.ELEMENTAL, "element": NO_ELEMENT,  "attack": Attack.RANGED, "size": Size.MEDIUM,
+	 "hp": 45.0,  "speed": 12.0, "contact": 4.0,  "traits": T_STEADY, "body": Color("6e5ac8"),
+	 "shot": {"range": 180.0, "cd": 1.4, "dmg": 6.0, "speed": 150.0, "radius": 3.0, "look": "crystal"},
+	 "anim": ANIM_CRYSTAL_TURRET, "xp": 4, "spawn": [360.0, 0.04]},
+	{"name": "악마 주술사", "race": Race.DEMON,     "element": E.SHADOW,    "attack": Attack.MAGIC,  "size": Size.MEDIUM,
+	 "hp": 40.0,  "speed": 36.0, "contact": 6.0,  "traits": 0, "body": Color("54307a"),
+	 "shot": {"range": 150.0, "cd": 3.4, "dmg": 12.0, "speed": 90.0, "radius": 4.0, "look": "shadow"},
+	 "anim": ANIM_DEMON_SHAMAN, "xp": 4, "spawn": [480.0, 0.06]},
+	{"name": "지옥 기사", "race": Race.DEMON,     "element": E.FIRE,      "attack": Attack.MELEE,  "size": Size.LARGE,
+	 "hp": 200.0, "speed": 30.0, "contact": 18.0, "traits": T_ARMORED | T_STEADY, "body": Color("4a4258"),
+	 "anim": ANIM_HELL_KNIGHT, "xp": 8, "spawn": [510.0, 0.03]},
+	{"name": "늑대 우두머리", "race": Race.BEAST,   "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.LARGE,
+	 "hp": 150.0, "speed": 62.0, "contact": 16.0, "traits": T_SWIFT | T_STEADY, "body": Color("5e6274"),
+	 "anim": ANIM_WOLF_ALPHA, "xp": 8, "spawn": [540.0, 0.03]},
+	{"name": "시체 거인", "race": Race.UNDEAD,    "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.LARGE,
+	 "hp": 220.0, "speed": 24.0, "contact": 20.0, "traits": T_STEADY | T_REGEN, "body": Color("6e7a5e"),
+	 "anim": ANIM_CORPSE_GIANT, "xp": 8, "spawn": [570.0, 0.03]},
+	{"name": "리치",      "race": Race.UNDEAD,    "element": NO_ELEMENT,  "attack": Attack.MAGIC,  "size": Size.MEDIUM,
+	 "hp": 60.0,  "speed": 30.0, "contact": 6.0,  "traits": T_STEADY, "body": Color("4a3466"),
+	 "shot": {"range": 160.0, "cd": 2.8, "dmg": 13.0, "speed": 95.0, "radius": 4.0, "look": "frost"},
+	 "anim": ANIM_LICH, "xp": 6, "spawn": [750.0, 0.05]},
+	{"name": "강철 골렘", "race": Race.CONSTRUCT, "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.LARGE,
+	 "hp": 260.0, "speed": 22.0, "contact": 20.0, "traits": T_ARMORED | T_STEADY, "body": Color("56607a"),
+	 "anim": ANIM_IRON_GOLEM, "xp": 10, "spawn": [780.0, 0.03]},
+	{"name": "거대 정령", "race": Race.ELEMENTAL, "element": NO_ELEMENT,  "attack": Attack.MELEE,  "size": Size.LARGE,
+	 "hp": 180.0, "speed": 30.0, "contact": 18.0, "traits": T_STEADY, "body": Color("3a8a9a"),
+	 "anim": ANIM_GREAT_ELEMENTAL, "xp": 10, "spawn": [810.0, 0.03]},
+	{"name": "골렘 거상", "race": Race.CONSTRUCT, "element": E.EARTH,     "attack": Attack.MELEE,  "size": Size.LARGE,
+	 "hp": 400.0, "speed": 18.0, "contact": 26.0, "traits": T_ARMORED | T_STEADY, "body": Color("6a4a30"),
+	 "anim": ANIM_GOLEM_COLOSSUS, "xp": 14, "spawn": [840.0, 0.02]},
+	{"name": "대악마",    "race": Race.DEMON,     "element": E.FIRE,      "attack": Attack.MAGIC,  "size": Size.LARGE,
+	 "hp": 260.0, "speed": 28.0, "contact": 22.0, "traits": T_STEADY, "body": Color("a02a20"),
+	 "shot": {"range": 160.0, "cd": 3.0, "dmg": 14.0, "speed": 85.0, "radius": 5.0, "look": "hellfire"},
+	 "anim": ANIM_ARCHDEMON, "xp": 14, "spawn": [870.0, 0.02]},
+	{"name": "룬 감시자", "race": Race.CONSTRUCT, "element": NO_ELEMENT,  "attack": Attack.MAGIC,  "size": Size.MEDIUM,
+	 "hp": 55.0,  "speed": 40.0, "contact": 7.0,  "traits": T_ARMORED, "body": Color("565e78"),
+	 "shot": {"range": 150.0, "cd": 2.8, "dmg": 12.0, "speed": 95.0, "radius": 4.0, "look": "rune"},
+	 "anim": ANIM_RUNE_WATCHER, "xp": 6},
 ]
+
+# 새 몬스터 등장표 (arena._roll_new_type): TYPES 순서대로 "spawn"이 있는 종만. 처음 한 번 만든다
+static var SPAWN_TYPES := PackedInt32Array()
+static var SPAWN_AT := PackedFloat32Array()
+static var SPAWN_CHANCE := PackedFloat32Array()
+static var _large := PackedByteArray()
+
+static func _static_init() -> void:
+	for i in range(TYPES.size()):
+		var d: Dictionary = TYPES[i]
+		_large.append(1 if int(d["size"]) == Size.LARGE else 0)
+		if d.has("spawn"):
+			SPAWN_TYPES.append(i)
+			SPAWN_AT.append(float(d["spawn"][0]))
+			SPAWN_CHANCE.append(float(d["spawn"][1]))
+
+# 대형 (처치 시 강한 타격감·히트스톱)
+static func is_large(type: int) -> bool:
+	return _large[type] == 1
 
 static func radius_of(type: int, rank: int) -> float:
 	return SIZE_RADIUS[int(TYPES[type]["size"])] * float(RANK_DATA[rank]["scale"])

@@ -1,0 +1,43 @@
+{
+ "name": "boar",
+ "size": 24,
+ "frames": [
+  {
+   "name": "A쌍 디딤",
+   "ms": 55,
+   "advance_px": 3
+  },
+  {
+   "name": "A쌍 밀기",
+   "ms": 55,
+   "advance_px": 3
+  },
+  {
+   "name": "B쌍 디딤",
+   "ms": 55,
+   "advance_px": 3
+  },
+  {
+   "name": "B쌍 밀기",
+   "ms": 55,
+   "advance_px": 3
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#3b2418ff",
+  "2": "#6e4630ff",
+  "3": "#a0704aff",
+  "4": "#2a1a10ff",
+  "5": "#f2e6c8ff",
+  "6": "#fff3b0ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

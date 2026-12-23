@@ -31,6 +31,10 @@ var _speed := PackedFloat32Array()
 var _alive := PackedByteArray()
 var _free: Array[int] = []
 var _t := 0.0
+# 보석 그림: 단계(파랑·초록·빨강) × 보통/반짝 = 6칸, 칸 11x13. 한 장에서 잘라 그린다
+const GEM_SHEET: Texture2D = preload("res://assets/sprites/fx/xp_gems.png")
+const GEM_CELL := Vector2(11, 13)
+const GEM_HALF := Vector2(5, 6)
 
 func _ready() -> void:
 	_pos.resize(MAX_GEMS)
@@ -120,11 +124,5 @@ func _draw() -> void:
 			continue
 		var v := _val[i]
 		var tier := 0 if v < 5 else (1 if v < 20 else 2)
-		var c: Color = COLORS[tier]
-		var s := 2.0 + tier
-		var p := _pos[i].round()
-		# 마름모꼴 픽셀 젬 (사각형 2개) + 깜빡이는 하이라이트
-		draw_rect(Rect2(p.x - s * 0.5, p.y - s, s, s * 2.0), c.darkened(0.25))
-		draw_rect(Rect2(p.x - s, p.y - s * 0.5, s * 2.0, s), c)
-		if blink:
-			draw_rect(Rect2(p.x - 1, p.y - 1, 1, 1), Color.WHITE)
+		var cell := tier * 2 + (1 if blink and (i & 3) == 0 else 0) # 넷 중 하나만 반짝여서 화면이 번쩍이지 않게
+		draw_texture_rect_region(GEM_SHEET, Rect2(_pos[i].round() - GEM_HALF, GEM_CELL), Rect2(cell * GEM_CELL.x, 0.0, GEM_CELL.x, GEM_CELL.y))

@@ -1,0 +1,44 @@
+{
+ "name": "iron_golem",
+ "size": 24,
+ "frames": [
+  {
+   "name": "가까운 발 디딤",
+   "ms": 68,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감",
+   "ms": 68,
+   "advance_px": 1
+  },
+  {
+   "name": "먼 발 디딤",
+   "ms": 68,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감 2",
+   "ms": 68,
+   "advance_px": 1
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#2e3440ff",
+  "2": "#56607aff",
+  "3": "#98a4baff",
+  "4": "#3a2418ff",
+  "5": "#e0e6f0ff",
+  "6": "#fff3b0ff",
+  "7": "#ff9a3cff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

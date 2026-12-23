@@ -1,0 +1,53 @@
+{
+ "name": "wraith",
+ "size": 16,
+ "frames": [
+  {
+   "name": "떠다님 1",
+   "ms": 110,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 2",
+   "ms": 110,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 3",
+   "ms": 110,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 4",
+   "ms": 110,
+   "advance_px": 1
+  },
+  {
+   "name": "시전 (쏨)",
+   "ms": 300,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "attack",
+   "from": 4,
+   "to": 4
+  }
+ ],
+ "palette": {
+  "1": "#4a4a5cff",
+  "2": "#9a9ab0ff",
+  "3": "#e6e6f0ff",
+  "4": "#1a1626ff",
+  "6": "#ff4d4dff",
+  "7": "#b8f2ffff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

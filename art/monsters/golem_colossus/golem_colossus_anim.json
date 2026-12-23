@@ -1,0 +1,54 @@
+{
+ "name": "golem_colossus",
+ "size": 32,
+ "frames": [
+  {
+   "name": "가까운 발 디딤",
+   "ms": 111,
+   "advance_px": 2
+  },
+  {
+   "name": "몸 실음",
+   "ms": 111,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감",
+   "ms": 111,
+   "advance_px": 2
+  },
+  {
+   "name": "먼 발 디딤",
+   "ms": 111,
+   "advance_px": 2
+  },
+  {
+   "name": "몸 실음 2",
+   "ms": 111,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감 2",
+   "ms": 111,
+   "advance_px": 2
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#3a2a1eff",
+  "2": "#6a4a30ff",
+  "3": "#a07a4aff",
+  "4": "#4a3a20ff",
+  "5": "#ffe8a0ff",
+  "6": "#fff3b0ff",
+  "7": "#ffb030ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

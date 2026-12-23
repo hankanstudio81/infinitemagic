@@ -16,7 +16,7 @@ const MAX_SHOTS := 120
 const MAX_RADIUS := 23.0
 
 # MonsterData.TYPES 순서와 같다
-enum Type { GRUNT, RUNNER, BRUTE, ARCHER, IMP, FROST }
+enum Type { GRUNT, RUNNER, BRUTE, ARCHER, IMP, FROST, BAT, MUD, SOLDIER, BOAR, SPIDER, GREMLIN, WISP, CORE, WRAITH, GHOUL, LIZARD, HOUND, TURRET, SHAMAN, HKNIGHT, WOLF, GIANT, LICH, IRON, GREAT, COLOSSUS, ARCHDEMON, RUNE }
 
 
 const E := SpellCompiler.Element
@@ -31,6 +31,25 @@ const TINT_CURSE := Color(0.85, 0.70, 1.0)
 const BURN_POPUP := Color(1.0, 0.60, 0.24)
 const TINTS := [TINT_NORMAL, TINT_FLASH, TINT_FROZEN, TINT_BURN, TINT_SLOW, TINT_CURSE]
 const RANK_OUTLINE := [Color(0, 0, 0, 0), Color("ffd23f"), Color("ff2e63")]
+# 시트 외곽선 색 (아트 공통 팔레트). 챔피언·보스 시트는 이 색만 등급 색으로 바꿔 한 번 굽는다.
+const SHEET_OUTLINE := Color8(20, 12, 34)
+
+# 시트 걷기 애니메이션 한 종류분 (종류마다 한 번 만들어 모든 적이 공유)
+class AnimSet:
+	var n := 0
+	var sheets: Array[ImageTexture] = []  # 등급별 시트 (스프라이트는 hframes/frame으로 칸을 고른다)
+	var frames: Array[AtlasTexture] = [] # rank * n + k: 처치 연출(_slice)에 넘길 현재 프레임 한 칸
+	var ms := PackedFloat32Array()       # 프레임 표시 시간 (기준 속도에서)
+	var mult := PackedFloat32Array()     # 프레임별 이동 속도 배수 (평균 1): 디딘 발이 미끄러지지 않게
+	var speed := 1.0                     # 작가 기준 속도 px/ms (= 한 주기 이동 거리 / 한 주기 시간)
+	var offset := Vector2.ZERO
+	var base := 0                        # EnemyManager._anim_ms 안의 시작 위치
+	var total := 0                       # 시트 칸 수 (걷기 n + 대기·공격)
+	var idle := -1
+	var atk := -1
+	var atk_s := 0.0
+	var glide := false                   # 날아다니는 몬스터: 날갯짓은 늘 같은 박자, 그림은 부드럽게 이동
+	var muzzle := Vector2.ZERO           # 탄이 나가는 곳 (판정 중심 기준, 오른쪽을 볼 때). 활·손·지팡이 끝
 
 class Enemy:
 	var idx := 0
@@ -64,6 +83,25 @@ class Enemy:
 	var atk_t := 0.0
 	var shot: Dictionary
 	var status := false # 상태이상/재생이 하나라도 있을 때만 _tick_status 실행
+	var invincible := false # 실험실 허수아비: 피해는 기록만 하고 체력은 줄지 않는다
+	var anchored := false   # 플레이어를 쫓지 않고 home으로 돌아간다 (넉백 후 제자리 복귀)
+	var home := Vector2.ZERO
+	var anim: AnimSet       # 시트 애니메이션 (없으면 단일 텍스처)
+	var animated := false
+	var anim_base := 0      # _anim_ms/_anim_mult 안의 시작 위치
+	var anim_n := 0
+	var anim_inv := 1.0     # 1 / 기준 속도 (ms per px)
+	var anim_k := 0
+	var anim_t := 0.0       # 현재 프레임에서 지난 시간 (ms, 기준 속도 환산)
+	var flip := false
+	var anim_idle := -1     # 시트 안 대기 프레임 (없으면 -1)
+	var anim_atk := -1      # 시트 안 공격 프레임 (없으면 -1)
+	var anim_atk_s := 0.0   # 공격 프레임을 보여 주는 시간 (초)
+	var atk_show := 0.0
+	var anim_glide := false
+	var anim_special := false # 원거리이거나 날아다님 → _anim_special로 처리
+	var shown := -1         # 지금 스프라이트에 보이는 시트 칸
+	var step_off := Vector2.ZERO # 이번 프레임에 걸은 거리: 그림은 프레임 시작 자리에 두고 프레임이 바뀔 때 한 번에 옮긴다
 
 var player: ArenaPlayer
 var vfx: VfxPool
@@ -79,10 +117,16 @@ var _used: PackedInt32Array = PackedInt32Array()
 var _cols := 1
 var _rows := 1
 var _textures: Dictionary = {}
+var _anims: Array[AnimSet] = [] # 종류별 (애니메이션 없는 종류는 null)
+# 매 프레임 경로용 평탄 배열: 모든 종류의 프레임 시간·속도 배수를 이어 붙인다 (en.anim_base부터 n칸).
+# 다른 객체의 멤버를 거치지 않고 자기 배열을 바로 읽어 적 1마리당 비용을 줄인다.
+var _anim_ms := PackedFloat32Array()
+var _anim_mult := PackedFloat32Array()
 var _serial := 0
 var alive_count := 0
 var last_spawned: Enemy # 테스트에서 방금 만든 적을 직접 다루기 위한 참조
 var boss: Enemy        # 살아 있는 보스 (HUD 체력바용)
+var dummy_damage := 0.0 # 무적 적이 받은 누적 피해 (실험실 DPS 측정)
 var _big_count := 0    # 반지름 10.5 초과 적 수 (챔피언 골렘·보스)
 var weak_hits := 0     # 테스트/디버그: 약점·저항 적중 수
 var resist_hits := 0
@@ -95,7 +139,13 @@ var _shot_dmg := PackedFloat32Array()
 var _shot_r := PackedFloat32Array()
 var _shot_tex: Array[Texture2D] = []
 var _shot_n := 0
-var _shot_textures := {}
+# 적 탄 그림: 8방향 (0 오른쪽부터 시계 방향 45°씩). 쏠 때 한 번 골라 두고 그릴 때는 그대로 쓴다
+const SHOT_SHEET := "res://assets/sprites/fx/enemy_shots.png"
+var _arrow_tex: Array[Texture2D] = []
+var _bolt_tex: Array[Texture2D] = []
+# "shot"의 "look"으로 고르는 탄 그림 (시트 3번째 줄부터): venom 독침, spark 번개, gale 바람
+const SHOT_LOOKS := ["venom", "spark", "gale", "soul", "spike", "crystal", "shadow", "frost", "rune", "hellfire"]
+var _look_tex := {}
 var _shots_drawn := false
 # apply_hit 결과: 적중마다 Dictionary를 새로 만들지 않고 재사용 (호출 직후 값을 읽을 것)
 var _res := {"damage": 0.0, "killed": false, "reaction": "NONE", "crit": false}
@@ -103,10 +153,16 @@ var _res := {"damage": 0.0, "killed": false, "reaction": "NONE", "crit": false}
 func _ready() -> void:
 	_build_grid()
 	for t in range(MonsterData.TYPES.size()):
+		var d: Dictionary = MonsterData.TYPES[t]
+		var an: AnimSet = _build_anim(d["anim"]) if d.has("anim") else null
+		_anims.append(an)
+		if an:
+			an.base = _anim_ms.size()
+			_anim_ms.append_array(an.ms)
+			_anim_mult.append_array(an.mult)
 		for r in range(3):
-			_textures[t * 3 + r] = _bake_enemy_texture(t, r)
-	_shot_textures[MonsterData.Attack.RANGED] = _bake_shot(Color("fff3b0"), 3)
-	_shot_textures[MonsterData.Attack.MAGIC] = _bake_shot(Color("ff6b1a"), 5)
+			_textures[t * 3 + r] = _anims[t].frames[r * _anims[t].total] if _anims[t] else _bake_enemy_texture(t, r)
+	_build_shot_textures()
 	_shot_pos.resize(MAX_SHOTS)
 	_shot_vel.resize(MAX_SHOTS)
 	_shot_life.resize(MAX_SHOTS)
@@ -186,6 +242,9 @@ func spawn(type: int, pos: Vector2, hp_mult: float = 1.0, rank: int = MonsterDat
 	if en.radius > 10.5:
 		_big_count += 1
 	en.status = false
+	en.invincible = false
+	en.anchored = false
+	en.home = pos
 	en.flash = 0.0
 	en.chill_stacks = 0
 	en.slow_t = 0.0
@@ -195,7 +254,35 @@ func spawn(type: int, pos: Vector2, hp_mult: float = 1.0, rank: int = MonsterDat
 	en.vuln_t = 0.0
 	en.curse_t = 0.0
 	en.shock_t = 0.0
-	en.sprite.texture = _textures[type * 3 + rank]
+	var an: AnimSet = _anims[type]
+	en.anim = an
+	en.animated = an != null
+	en.step_off = Vector2.ZERO
+	en.flip = false
+	en.sprite.flip_h = false
+	if an:
+		# 무리가 발을 맞춰 걷지 않게 시작 프레임을 흩는다
+		en.anim_base = an.base
+		en.anim_n = an.n
+		en.anim_inv = 1.0 / an.speed
+		en.anim_idle = an.idle
+		en.anim_atk = an.atk
+		en.anim_atk_s = an.atk_s
+		en.anim_glide = an.glide
+		en.anim_special = an.glide or en.ranged
+		en.atk_show = 0.0
+		en.anim_k = randi() % an.n
+		en.anim_t = randf() * an.ms[en.anim_k]
+		en.sprite.texture = an.sheets[rank]
+		en.sprite.hframes = an.total
+		en.sprite.frame = en.anim_k
+		en.shown = en.anim_k
+		en.sprite.offset = an.offset
+	else:
+		en.sprite.texture = _textures[type * 3 + rank]
+		en.sprite.hframes = 1
+		en.sprite.frame = 0
+		en.sprite.offset = Vector2.ZERO
 	en.sprite.position = pos
 	en.sprite.modulate = TINT_NORMAL
 	en.tint = 0
@@ -238,7 +325,14 @@ func _physics_process(delta: float) -> void:
 		var move := Vector2.ZERO
 		if dist > 0.001:
 			move = to_p / dist * spd
-			if en.ranged:
+			if en.anchored:
+				# 허수아비: 밀려나면 제자리로 걸어서 돌아온다 (넉백 확인용), 공격하지 않음
+				var back := en.home - en.pos
+				var bl := back.length()
+				move = back / bl * (0.0 if en.frozen_t > 0.0 else 70.0) if bl > 1.0 else Vector2.ZERO # 둔화 무시, 빙결 중엔 멈춤
+				if bl <= 1.0 and en.push.length_squared() < 1.0:
+					en.pos = en.home
+			elif en.ranged:
 				# 원거리/마법: 유지 거리 안쪽이면 물러나고, 사거리 안이면 멈춰서 쏜다
 				if dist < en.keep_range * 0.7:
 					move *= -0.6
@@ -248,6 +342,39 @@ func _physics_process(delta: float) -> void:
 				if en.atk_t <= 0.0 and dist < en.keep_range * 1.25 and en.frozen_t <= 0.0:
 					en.atk_t = float(en.shot["cd"]) * randf_range(0.85, 1.15)
 					_fire_shot(en, to_p / dist)
+					if en.anim_atk >= 0:
+						en.atk_show = en.anim_atk_s
+		if en.animated:
+			# 거리 기반 걷기: 시간을 실제 걷는 속도에 비례해 흘리고, 프레임마다 속도를 adv에 맞춘다.
+			# 빙결(속도 0)이면 그 자세로 멈추고, 둔화되면 걸음도 같이 느려진다. 프레임은 바뀔 때만 쓴다.
+			# 멈춰 있으면 대기 프레임(있을 때), 방금 쐈으면 공격 프레임을 잠깐 보여 준다.
+			var walk := move.length()
+			if en.anim_special:
+				move = _anim_special(en, move, walk, to_p.x, dist, delta)
+			elif walk > 0.0:
+				var k := en.anim_k
+				var bi := en.anim_base + k
+				var mx := move.x
+				move *= _anim_mult[bi]
+				en.step_off += move * delta
+				en.anim_t += delta * walk * en.anim_inv
+				if en.anim_t >= _anim_ms[bi]:
+					en.step_off = Vector2.ZERO
+					while en.anim_t >= _anim_ms[en.anim_base + k]:
+						en.anim_t -= _anim_ms[en.anim_base + k]
+						k += 1
+						if k == en.anim_n:
+							k = 0
+					en.anim_k = k
+					en.sprite.frame = k
+				# 좌우 반전은 여유를 둬서 위아래로 걸을 때 깜빡이지 않게 한다
+				if en.flip:
+					if mx > walk * 0.25:
+						en.flip = false
+						en.sprite.flip_h = false
+				elif mx < -walk * 0.25:
+					en.flip = true
+					en.sprite.flip_h = true
 		en.pos += (move + en.push) * delta
 		en.push = en.push.move_toward(Vector2.ZERO, 400.0 * delta)
 		en.pos = en.pos.clamp(arena_rect.position, arena_rect.end)
@@ -255,7 +382,7 @@ func _physics_process(delta: float) -> void:
 		var bucket: Array[Enemy] = _cells[ci]
 		if bucket.is_empty():
 			_used.append(ci)
-		else:
+		elif not en.anchored: # 실험실 허수아비는 서로 밀어내지 않는다 (막혀서 제자리로 못 돌아오는 것 방지)
 			# 같은 칸끼리만 가볍게 밀어내 뭉침 완화 (칸당 최대 6마리만 비교해 밀집 시 비용 제한)
 			var n := mini(bucket.size(), 6)
 			for k in range(n):
@@ -267,14 +394,68 @@ func _physics_process(delta: float) -> void:
 					var l := sqrt(l2)
 					en.pos += sep / l * (min_d - l) * 0.5
 		bucket.append(en)
-		if player and dist < en.radius + player.radius:
+		if player and dist < en.radius + player.radius and not en.anchored:
 			player.take_damage(en.contact)
 		_update_sprite(en, delta)
 	_update_shots(delta)
 	last_us = Time.get_ticks_usec() - t0
 
+# 원거리·날아다니는 몬스터 애니메이션 (걷는 근접보다 드물어 함수로 분리: 근접 경로를 가볍게 유지)
+# 걷는 중이면 걷기 칸, 멈추면 대기(겨눔) 칸, 방금 쐈으면 공격 칸. 날면 늘 같은 박자. 늘 플레이어 쪽을 본다.
+func _anim_special(en: Enemy, move: Vector2, walk: float, px: float, dist: float, delta: float) -> Vector2:
+	if en.atk_show > 0.0:
+		en.atk_show -= delta
+		en.step_off = Vector2.ZERO
+		if en.shown != en.anim_atk:
+			en.shown = en.anim_atk
+			en.sprite.frame = en.anim_atk
+			en.anim_t = _anim_ms[en.anim_base + en.anim_k] # 다시 걸을 때 첫 틱에 걷기 칸으로 돌아가게
+	elif en.anim_glide:
+		# 날갯짓: 멈춰 있어도 계속, 이동 속도와 무관 (발이 없으니 미끄러짐도 없다)
+		var k := en.anim_k
+		en.anim_t += delta * 1000.0
+		if en.anim_t >= _anim_ms[en.anim_base + k] or en.shown != k:
+			while en.anim_t >= _anim_ms[en.anim_base + k]:
+				en.anim_t -= _anim_ms[en.anim_base + k]
+				k += 1
+				if k == en.anim_n:
+					k = 0
+			en.anim_k = k
+			en.shown = k
+			en.sprite.frame = k
+	elif walk > 0.0:
+		var k := en.anim_k
+		var bi := en.anim_base + k
+		move *= _anim_mult[bi]
+		en.step_off += move * delta
+		en.anim_t += delta * walk * en.anim_inv
+		if en.anim_t >= _anim_ms[bi]:
+			en.step_off = Vector2.ZERO
+			while en.anim_t >= _anim_ms[en.anim_base + k]:
+				en.anim_t -= _anim_ms[en.anim_base + k]
+				k += 1
+				if k == en.anim_n:
+					k = 0
+			en.anim_k = k
+			en.shown = k
+			en.sprite.frame = k
+	elif en.anim_idle >= 0 and en.shown != en.anim_idle:
+		en.shown = en.anim_idle
+		en.sprite.frame = en.anim_idle
+		en.step_off = Vector2.ZERO
+		en.anim_t = _anim_ms[en.anim_base + en.anim_k]
+	if en.flip:
+		if px > dist * 0.25:
+			en.flip = false
+			en.sprite.flip_h = false
+	elif px < -dist * 0.25:
+		en.flip = true
+		en.sprite.flip_h = true
+	return move
+
 func _update_sprite(en: Enemy, delta: float) -> void:
-	en.sprite.position = en.pos.round()
+	# 시트 애니메이션: 디딘 발이 프레임 안에서 미끄러지지 않게 프레임 시작 자리에 그린다 (판정 위치는 그대로)
+	en.sprite.position = (en.pos - en.step_off).round()
 	var state := 0
 	if en.flash > 0.0:
 		en.flash -= delta
@@ -309,6 +490,9 @@ func _tick_status(en: Enemy, delta: float) -> void:
 			en.burn_tick = 0.5
 			var dmg := en.burn_dps * 0.5 * _damage_taken_mult(en)
 			en.hp -= dmg
+			if en.invincible:
+				dummy_damage += dmg
+				en.hp = en.max_hp
 			if popups:
 				popups.spawn(en.pos + Vector2(0, -6), dmg, BURN_POPUP, false, true)
 			if en.hp <= 0.0:
@@ -371,6 +555,9 @@ func apply_hit(en: Enemy, base_damage: float, elements: Array, spell_reaction: S
 	en.hp -= dmg
 	en.flash = 0.06
 	en.status = true
+	if en.invincible:
+		dummy_damage += dmg
+		en.hp = en.max_hp
 
 	for el in elements:
 		match el:
@@ -415,8 +602,8 @@ func kill(en: Enemy, dir: Vector2, elements: Array) -> void:
 	var t := en.type
 	var rank := en.rank
 	if vfx:
-		var power := 1.6 if (t == Type.BRUTE or rank > 0) else 1.0
-		vfx.kill_burst(pos, PixelEffectGenerator.palette_for(elements, 0), dir, power * (1.5 if rank == MonsterData.Rank.BOSS else 1.0), en.sprite.texture)
+		var power := 1.6 if (MonsterData.is_large(t) or rank > 0) else 1.0
+		vfx.kill_burst(pos, PixelEffectGenerator.palette_for(elements, 0), dir, power * (1.5 if rank == MonsterData.Rank.BOSS else 1.0), en.anim.frames[rank * en.anim.total + en.sprite.frame] if en.animated else en.sprite.texture)
 	if elements.has(E.SHADOW) and player:
 		player.heal(1.0) # 그림자: 처치 시 체력 흡수
 	_release(en)
@@ -512,18 +699,81 @@ func _bake_enemy_texture(t: int, rank: int) -> ImageTexture:
 	img.set_pixel(s - 1 - ex, ey, eye)
 	return ImageTexture.create_from_image(img)
 
-func _bake_shot(col: Color, r: int) -> ImageTexture:
-	var s := r * 2 + 1
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	for y in s:
-		for x in s:
-			var d := Vector2(x - r, y - r).length()
-			if d <= r * 0.5:
-				img.set_pixel(x, y, Color.WHITE)
-			elif d <= r:
-				img.set_pixel(x, y, col)
-	return ImageTexture.create_from_image(img)
+# 시트를 등급별로 한 번 굽고(외곽선 색 교체) 프레임마다 AtlasTexture를 만들어 둔다.
+# 스프라이트는 시트 + frame으로 칸만 바꾸고(텍스처 교체 없음), 처치 연출(_slice)에는 현재 칸의 AtlasTexture를 넘긴다.
+func _build_anim(def: Dictionary) -> AnimSet:
+	var a := AnimSet.new()
+	var cell: int = def["cell"]
+	var src: Image = (load(def["sheet"]) as Texture2D).get_image()
+	src.convert(Image.FORMAT_RGBA8)
+	var ms: Array = def["ms"]
+	a.total = src.get_width() / cell
+	a.n = ms.size() # 걷기 칸 수. 그 뒤 칸은 대기·공격
+	a.idle = int(def.get("idle", -1))
+	a.atk = int(def.get("attack", -1))
+	a.atk_s = float(def.get("attack_s", 0.0))
+	a.glide = bool(def.get("glide", false))
+	if def.has("muzzle"):
+		a.muzzle = Vector2(float(def["muzzle"][0]), float(def["muzzle"][1]))
+	var adv: Array = def["adv"]
+	var total_ms := 0.0
+	var total_adv := 0.0
+	for k in range(a.n):
+		total_ms += float(ms[k])
+		total_adv += float(adv[k])
+	a.speed = total_adv / total_ms
+	for k in range(a.n):
+		a.ms.append(float(ms[k]))
+		# 프레임 k를 보이는 동안 몸은 다음 프레임의 adv만큼 간다
+		a.mult.append(float(adv[(k + 1) % a.n]) / float(ms[k]) / a.speed)
+	a.offset = Vector2(0.0, float(def.get("offset_y", 0.0)))
+	for r in range(3):
+		var img := src
+		if r > 0:
+			# 등급 테: 어두운 외곽선은 그대로 두고 그 바깥 1px에 등급 색을 두른다
+			# (외곽선 자체를 바꾸면 해골처럼 밝은 몸은 테와 섞여 온몸이 금색으로 보인다). 로드 때 한 번만.
+			img = src.duplicate() as Image
+			var w := img.get_width()
+			var h := img.get_height()
+			for y in h:
+				for x in w:
+					if src.get_pixel(x, y).a > 0.0:
+						continue
+					var cx := x % cell
+					var ring := (y > 0 and src.get_pixel(x, y - 1) == SHEET_OUTLINE) \
+						or (y < h - 1 and src.get_pixel(x, y + 1) == SHEET_OUTLINE) \
+						or (cx > 0 and src.get_pixel(x - 1, y) == SHEET_OUTLINE) \
+						or (cx < cell - 1 and src.get_pixel(x + 1, y) == SHEET_OUTLINE)
+					if ring:
+						img.set_pixel(x, y, RANK_OUTLINE[r])
+		var tex := ImageTexture.create_from_image(img)
+		a.sheets.append(tex)
+		for k in range(a.total):
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = Rect2(k * cell, 0, cell, cell)
+			a.frames.append(at)
+	return a
+
+func _build_shot_textures() -> void:
+	var sheet: Texture2D = load(SHOT_SHEET)
+	for k in range(8):
+		var ar := AtlasTexture.new()
+		ar.atlas = sheet
+		ar.region = Rect2(k * 13, 0, 11, 11)
+		_arrow_tex.append(ar)
+		var bo := AtlasTexture.new()
+		bo.atlas = sheet
+		bo.region = Rect2(k * 13, 11, 13, 13)
+		_bolt_tex.append(bo)
+	for li in range(SHOT_LOOKS.size()):
+		var arr: Array[Texture2D] = []
+		for k in range(8):
+			var at := AtlasTexture.new()
+			at.atlas = sheet
+			at.region = Rect2(k * 13, 24 + li * 13, 13, 13)
+			arr.append(at)
+		_look_tex[SHOT_LOOKS[li]] = arr
 
 # ---------------------------------------------------------------- 적 탄
 func _fire_shot(en: Enemy, dir: Vector2) -> void:
@@ -533,12 +783,28 @@ func _fire_shot(en: Enemy, dir: Vector2) -> void:
 	_shot_n += 1
 	var sh := en.shot
 	var spd: float = sh["speed"]
-	_shot_pos[i] = en.pos + dir * en.radius
+	var start := en.pos + dir * en.radius
+	if en.animated and en.anim.muzzle != Vector2.ZERO:
+		# 그림 속 활·손 위치에서 쏘고, 거기서 플레이어를 다시 겨눈다 (판정은 그대로 플레이어 중심에 닿는다)
+		var m := en.anim.muzzle
+		start = en.pos + Vector2(m.x if dir.x >= 0.0 else -m.x, m.y)
+		if player:
+			var to := player.global_position - start
+			var l := to.length()
+			if l > 1.0:
+				dir = to / l
+	_shot_pos[i] = start
 	_shot_vel[i] = dir * spd
 	_shot_life[i] = float(sh["range"]) * 1.6 / spd
 	_shot_dmg[i] = float(sh["dmg"]) * float(MonsterData.RANK_DATA[en.rank]["contact"])
 	_shot_r[i] = float(sh["radius"])
-	_shot_tex[i] = _shot_textures[int(MonsterData.TYPES[en.type]["attack"])]
+	var k := int(roundf(dir.angle() / (PI * 0.25))) & 7
+	if sh.has("look"):
+		_shot_tex[i] = _look_tex[sh["look"]][k]
+	elif int(MonsterData.TYPES[en.type]["attack"]) == MonsterData.Attack.MAGIC:
+		_shot_tex[i] = _bolt_tex[k]
+	else:
+		_shot_tex[i] = _arrow_tex[k]
 
 func _update_shots(delta: float) -> void:
 	if _shot_n == 0:

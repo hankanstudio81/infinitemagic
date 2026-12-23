@@ -1,0 +1,74 @@
+{
+ "id": "U3",
+ "name": "해골 궁수",
+ "size": 24,
+ "frames": [
+  {
+   "name": "앞발 디딤 (가까운)",
+   "ms": 53,
+   "advance_px": 2
+  },
+  {
+   "name": "내려앉음",
+   "ms": 53,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감",
+   "ms": 53,
+   "advance_px": 2
+  },
+  {
+   "name": "앞발 디딤 (먼)",
+   "ms": 53,
+   "advance_px": 2
+  },
+  {
+   "name": "내려앉음 2",
+   "ms": 53,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감 2",
+   "ms": 53,
+   "advance_px": 2
+  },
+  {
+   "name": "겨눔 (멈춤)",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "쏨",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 5
+  },
+  {
+   "name": "idle",
+   "from": 6,
+   "to": 6
+  },
+  {
+   "name": "attack",
+   "from": 7,
+   "to": 7
+  }
+ ],
+ "palette": {
+  "1": "#6b6355",
+  "2": "#b5ad98",
+  "3": "#ece4cc",
+  "4": "#4a2e18",
+  "5": "#9a6a3a",
+  "7": "#b8c4d6",
+  "6": "#ff4d4d",
+  "K": "#140c22"
+ }
+}

@@ -1,0 +1,43 @@
+{
+ "name": "corpse_giant",
+ "size": 24,
+ "frames": [
+  {
+   "name": "가까운 발 디딤",
+   "ms": 60,
+   "advance_px": 2
+  },
+  {
+   "name": "비틀 올라섬",
+   "ms": 60,
+   "advance_px": 1
+  },
+  {
+   "name": "먼 발 디딤",
+   "ms": 60,
+   "advance_px": 2
+  },
+  {
+   "name": "비틀 올라섬 2",
+   "ms": 60,
+   "advance_px": 1
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#3e4a3aff",
+  "2": "#6e7a5eff",
+  "3": "#a8b090ff",
+  "4": "#6a2030ff",
+  "5": "#d8d0b8ff",
+  "6": "#fff3b0ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

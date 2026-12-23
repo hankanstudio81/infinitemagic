@@ -1,0 +1,51 @@
+{
+ "name": "wisp",
+ "size": 16,
+ "frames": [
+  {
+   "name": "일렁 1",
+   "ms": 90,
+   "advance_px": 1
+  },
+  {
+   "name": "일렁 2",
+   "ms": 90,
+   "advance_px": 1
+  },
+  {
+   "name": "일렁 3",
+   "ms": 90,
+   "advance_px": 1
+  },
+  {
+   "name": "일렁 4",
+   "ms": 90,
+   "advance_px": 1
+  },
+  {
+   "name": "번쩍 (쏨)",
+   "ms": 300,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "attack",
+   "from": 4,
+   "to": 4
+  }
+ ],
+ "palette": {
+  "1": "#3d2a8cff",
+  "2": "#7f5af0ff",
+  "3": "#c8b6ffff",
+  "7": "#ffe600ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

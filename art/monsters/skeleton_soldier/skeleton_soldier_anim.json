@@ -1,0 +1,54 @@
+{
+ "name": "skeleton_soldier",
+ "size": 24,
+ "frames": [
+  {
+   "name": "앞발 디딤 (가까운)",
+   "ms": 45,
+   "advance_px": 2
+  },
+  {
+   "name": "내려앉음",
+   "ms": 45,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감",
+   "ms": 45,
+   "advance_px": 2
+  },
+  {
+   "name": "앞발 디딤 (먼)",
+   "ms": 45,
+   "advance_px": 2
+  },
+  {
+   "name": "내려앉음 2",
+   "ms": 45,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감 2",
+   "ms": 45,
+   "advance_px": 2
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#6b6355ff",
+  "2": "#b5ad98ff",
+  "3": "#ece4ccff",
+  "4": "#4a2e18ff",
+  "5": "#8a5a2aff",
+  "6": "#fff3b0ff",
+  "7": "#b8c4d6ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

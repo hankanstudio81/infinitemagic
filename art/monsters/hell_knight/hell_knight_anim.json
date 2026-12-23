@@ -1,0 +1,43 @@
+{
+ "name": "hell_knight",
+ "size": 24,
+ "frames": [
+  {
+   "name": "가까운 발 쿵",
+   "ms": 50,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감",
+   "ms": 50,
+   "advance_px": 1
+  },
+  {
+   "name": "먼 발 쿵",
+   "ms": 50,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감 2",
+   "ms": 50,
+   "advance_px": 1
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#2a2430ff",
+  "2": "#4a4258ff",
+  "3": "#7a7290ff",
+  "4": "#7a1e1eff",
+  "5": "#d0a050ff",
+  "7": "#ff8a3aff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

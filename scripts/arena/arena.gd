@@ -45,6 +45,24 @@ var forge_count := 0 # 합성 확정 횟수 (테스트/디버그)
 var shards := 0      # 분해 조각 (런 동안 유지, 재시작 시 0)
 var _next_boss_t := BOSS_EVERY
 var _bar_boss: EnemyManager.Enemy
+
+# ---- 마법 실험실 (주인공 고정 + 왼쪽 무적 허수아비 + 하단 조합 패널)
+const LAB_DUMMY_OFFSET := Vector2(-100, 0)
+# 주 허수아비 주변 보조 몬스터 3마리 (위·아래·뒤) → 관통·분열·파동·연쇄 반응 확인용
+const LAB_EXTRA_OFFSETS := [Vector2(-40, -45), Vector2(-40, 45), Vector2(-70, 0)]
+const LAB_DUMMY_TYPES := [EnemyManager.Type.GRUNT, EnemyManager.Type.BRUTE, EnemyManager.Type.FROST,
+	EnemyManager.Type.IMP, EnemyManager.Type.RUNNER]
+var lab := false
+var lab_ui: SpellLabUI
+var lab_dummy: EnemyManager.Enemy
+var _lab_dummy_i := 0
+var _lab_saved := {}
+var _lab_recipe: Dictionary = {}
+var _lab_samples := PackedFloat32Array()  # 0.25초마다 누적 피해 기록 → 최근 5초 DPS
+var _lab_sample_t := 0.0
+var _lab_button: Button
+var _cam_base := Vector2.ZERO
+var _lab_on_start := false
 var last_forged_name := ""
 var choosing := false
 var _pending_levels := 0
@@ -106,6 +124,8 @@ func _ready() -> void:
 	_reset_progress()
 	if _levelup_on_start:
 		debug_level_up.call_deferred()
+	if _lab_on_start:
+		enter_lab.call_deferred()
 	if _demo_time > 0.0:
 		elapsed = _demo_time
 		_next_boss_t = floorf(_demo_time / BOSS_EVERY) * BOSS_EVERY # 바로 보스가 나오도록
@@ -136,6 +156,8 @@ func _read_cmdline() -> void:
 			_demo_tray = a.get_slice("=", 1)
 		elif a.begins_with("--rank="):
 			_demo_rank = a.get_slice("=", 1)
+		elif a == "--lab":
+			_lab_on_start = true
 		elif a.begins_with("--time="):
 			_demo_time = float(a.get_slice("=", 1))  # 스크린샷/확인용: 경과 시간부터 시작 (몬스터 구성·보스)
 		elif a.begins_with("--shards="):
@@ -286,6 +308,25 @@ func _apply_mode_ui() -> void:
 		_mode_button.text = "PC" if is_mobile() else "MOB"
 	if _fs_button:
 		_fs_button.visible = not is_mobile() and not OS.has_feature("mobile")
+	if _lab_button:
+		var right := -52.0 if not (_fs_button and _fs_button.visible) else -96.0
+		_lab_button.offset_right = right
+		_lab_button.offset_left = right - 44.0
+		_lab_button.text = "전투" if lab else "실험실"
+	if lab:
+		# 실험실: 조이스틱·하단 버튼·슬롯 아이콘·도움말을 숨기고 조합 패널만
+		if touch:
+			touch.set_enabled(false)
+		if _slot_box:
+			_slot_box.visible = false
+		if _help_label:
+			_help_label.visible = false
+		lab_ui.open(is_mobile())
+	else:
+		if _slot_box:
+			_slot_box.visible = true
+		if _help_label:
+			_help_label.visible = true
 
 func set_loadout(i: int) -> void:
 	loadout_index = posmod(i, _loadouts.size())
@@ -310,6 +351,13 @@ func restart() -> void:
 	_center_label.visible = false
 	_reset_progress()
 	set_loadout(loadout_index)
+	if lab: # 실험실 중 화면 모드 전환 등으로 재시작되면 실험실 상태로 복구
+		spawning = false
+		leveling = false
+		player.locked = true
+		_spawn_lab_dummy()
+		if not _lab_recipe.is_empty():
+			_on_lab_recipe(_lab_recipe)
 
 func add_shake(amount: float) -> void:
 	_shake = minf(6.0, _shake + amount)
@@ -320,13 +368,13 @@ func _on_enemy_killed(pos: Vector2, type: int, rank: int = 0) -> void:
 	add_shake(0.6)
 	_combo += 1
 	_combo_t = COMBO_WINDOW
-	if type == EnemyManager.Type.BRUTE or rank > 0:
+	if MonsterData.is_large(type) or rank > 0:
 		HitStop.request(HitStop.BIG_KILL) # 큰 적을 썰었을 때만 확실하게 멈춘다
 	if rank == MonsterData.Rank.BOSS:
 		add_shake(6.0)
 		popups.spawn_text(pos + Vector2(0, -30), "보스 처치!", Color(1.0, 0.85, 0.3))
 	if leveling:
-		gems.drop(pos, GEM_VALUE.get(type, 1) * int(MonsterData.RANK_DATA[rank]["xp"]))
+		gems.drop(pos, int(GEM_VALUE.get(type, MonsterData.TYPES[type].get("xp", 1))) * int(MonsterData.RANK_DATA[rank]["xp"]))
 
 func _on_overload_maxed() -> void:
 	add_shake(4.0)
@@ -504,7 +552,11 @@ func _process(delta: float) -> void:
 			_spawn_enemies(delta)
 	# 화면 흔들림 (처치/대형 처치)
 	_shake = maxf(0.0, _shake - 20.0 * delta)
-	camera.offset = Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake)).round()
+	if lab:
+		# 하단 패널에 가리지 않도록 화면 위쪽 가운데에 주인공·허수아비가 오게 카메라를 내린다
+		_cam_base = Vector2(0.0, lab_ui.panel_height() * 0.5 / zoom)
+		_tick_lab(delta)
+	camera.offset = (_cam_base + Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))).round()
 
 
 # 실제 경과 시간 기준 (레벨업 일시정지 중 화면도 찍을 수 있게)
@@ -539,7 +591,9 @@ func _spawn_enemies(delta: float) -> void:
 		if enemies.alive_count >= MAX_ALIVE:
 			_spawn_acc = 0.0
 			break
-		var t := _roll_type()
+		var t := _roll_new_type()
+		if t < 0:
+			t = _roll_type()
 		var rank := MonsterData.Rank.NORMAL
 		if elapsed > CHAMPION_AFTER and randf() < CHAMPION_CHANCE:
 			rank = MonsterData.Rank.CHAMPION
@@ -567,6 +621,19 @@ func _roll_type() -> int:
 		return EnemyManager.Type.RUNNER
 	return EnemyManager.Type.GRUNT
 
+# 새 몬스터 (TYPES의 "spawn": [등장 시각(초), 확률]): 기존 6종 굴림 전에 먼저 굴린다.
+# 등장한 종만 확률을 더해 구간을 나누므로, 새 종을 늘려도 기존 6종 비율 구조는 그대로다.
+func _roll_new_type() -> int:
+	var roll := randf()
+	var acc := 0.0
+	for i in range(MonsterData.SPAWN_TYPES.size()):
+		if elapsed < MonsterData.SPAWN_AT[i]:
+			continue
+		acc += MonsterData.SPAWN_CHANCE[i]
+		if roll < acc:
+			return MonsterData.SPAWN_TYPES[i]
+	return -1
+
 func _spawn_point() -> Vector2:
 	# 화면 바깥 타원(모드별 반지름의 1~1.15배)에서 등장, 아레나 안으로 클램프
 	var a := randf() * TAU
@@ -589,6 +656,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo:
+		return
+	if k.physical_keycode == KEY_F6:
+		toggle_lab()
+		return
+	if lab and k.physical_keycode in [KEY_TAB, KEY_F3, KEY_F4, KEY_P]:
+		return # 실험실에서는 로드아웃·스폰·레벨업·일시정지 단축키를 막는다
+	if lab and k.physical_keycode == KEY_R:
+		_reset_lab_dummy()
 		return
 	match k.physical_keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4:
@@ -699,6 +774,26 @@ func _build_hud() -> void:
 	_fs_button.offset_left = -92
 	get_viewport().size_changed.connect(_on_window_resized)
 
+	# 마법 실험실 진입 버튼 (오른쪽 위, 모드 버튼 왼쪽)
+	_lab_button = Button.new()
+	_lab_button.text = "실험실"
+	_lab_button.custom_minimum_size = Vector2(44, 40)
+	_lab_button.focus_mode = Control.FOCUS_NONE
+	_lab_button.add_theme_font_size_override("font_size", 10)
+	_lab_button.modulate = Color(1, 1, 1, 0.75)
+	_lab_button.tooltip_text = "마법 조합 실험실 (F6)"
+	_lab_button.pressed.connect(toggle_lab)
+	root.add_child(_lab_button)
+	_lab_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_lab_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 6)
+	_lab_button.offset_top = 14
+
+	lab_ui = SpellLabUI.new()
+	root.add_child(lab_ui)
+	lab_ui.recipe_changed.connect(_on_lab_recipe)
+	lab_ui.dummy_next.connect(_next_lab_dummy)
+	lab_ui.exit_pressed.connect(exit_lab)
+
 	# 레벨업 카드 화면은 맨 위에 (일시정지 중에도 동작)
 	forge = SpellForgeUI.new()
 	root.add_child(forge)
@@ -717,7 +812,7 @@ func _layout_help() -> void:
 	_help_label.offset_top = -reserved - 12.0
 	_help_label.offset_bottom = -reserved
 
-const HELP_KEYS := "WASD 이동 | 1~4 슬롯 끄기/켜기 | Tab 로드아웃 | R 재시작 | 휠/+- 줌 | F11 전체화면 | F1 디버그 | F2 모바일/PC"
+const HELP_KEYS := "WASD 이동 | 1~4 슬롯 끄기/켜기 | Tab 로드아웃 | R 재시작 | 휠/+- 줌 | F11 전체화면 | F1 디버그 | F2 모바일/PC | F6 실험실"
 const HELP_TOUCH := "드래그 이동 | 두 손가락 줌 | 주문 아이콘 탭: 끄기/켜기"
 
 func _make_label(size: int, color: Color) -> Label:
@@ -828,3 +923,104 @@ func stats() -> Dictionary:
 		"level": level, "cards": forge_count, "gems": gems.active_count, "slots": runtime.slots.size(),
 		"hitstops": HitStop.count, "meltdowns": runtime.meltdown_count,
 	}
+
+# ---------------------------------------------------------------- 마법 실험실
+func toggle_lab() -> void:
+	if lab:
+		exit_lab()
+	else:
+		enter_lab()
+
+func enter_lab() -> void:
+	if lab or choosing:
+		return
+	lab = true
+	_lab_saved = {"spawning": spawning, "leveling": leveling, "god": player.god, "autopilot": player.autopilot}
+	spawning = false
+	leveling = false
+	get_tree().paused = false
+	_center_label.visible = false
+	enemies.reset()
+	runtime.clear_all()
+	vfx.clear_all()
+	popups.clear_all()
+	gems.clear_all()
+	player.dead = false
+	player.hp = ArenaPlayer.MAX_HP
+	player.position = arena_rect.get_center()
+	player.locked = true
+	player.autopilot = false
+	set_god(true) # 무한 마나: 조합만 시험
+	_spawn_lab_dummy()
+	_apply_mode_ui() # 패널 열기 → recipe_changed로 첫 레시피 장착
+
+func exit_lab() -> void:
+	if not lab:
+		return
+	lab = false
+	lab_ui.close()
+	_cam_base = Vector2.ZERO
+	player.locked = false
+	spawning = _lab_saved.get("spawning", true)
+	leveling = _lab_saved.get("leveling", true)
+	player.autopilot = _lab_saved.get("autopilot", false)
+	set_god(_lab_saved.get("god", false))
+	lab_dummy = null
+	_apply_mode_ui()
+	restart()
+
+func _on_lab_recipe(recipe: Dictionary) -> void:
+	if not lab:
+		return
+	_lab_recipe = recipe
+	runtime.clear_all()
+	runtime.set_loadout([recipe])
+	_refresh_slot_icons()
+	_reset_lab_meter()
+
+func _spawn_lab_dummy() -> void:
+	enemies.reset()
+	var t: int = LAB_DUMMY_TYPES[_lab_dummy_i % LAB_DUMMY_TYPES.size()]
+	var at := player.position + LAB_DUMMY_OFFSET
+	lab_dummy = _spawn_lab_enemy(t, at)
+	for i in range(LAB_EXTRA_OFFSETS.size()):
+		var et: int = LAB_DUMMY_TYPES[(_lab_dummy_i + 1 + i) % LAB_DUMMY_TYPES.size()]
+		_spawn_lab_enemy(et, at + LAB_EXTRA_OFFSETS[i])
+	lab_ui.set_dummy_name(str(MonsterData.TYPES[t]["name"]))
+	_reset_lab_meter()
+
+func _spawn_lab_enemy(t: int, at: Vector2) -> EnemyManager.Enemy:
+	enemies.spawn(t, at)
+	var en := enemies.last_spawned
+	en.invincible = true
+	en.anchored = true
+	en.home = at
+	return en
+
+func _next_lab_dummy() -> void:
+	_lab_dummy_i += 1
+	runtime.clear_all()
+	_spawn_lab_dummy()
+
+func _reset_lab_dummy() -> void:
+	runtime.clear_all()
+	_spawn_lab_dummy()
+
+func _reset_lab_meter() -> void:
+	enemies.dummy_damage = 0.0
+	_lab_samples.clear()
+	_lab_sample_t = 0.0
+	lab_ui.set_dps(0.0, 0.0)
+
+# 0.25초마다 누적 피해를 기록해 최근 5초(20칸) 평균 DPS를 낸다 (매 프레임 문자열 갱신 없음)
+func _tick_lab(delta: float) -> void:
+	_lab_sample_t += delta
+	if _lab_sample_t < 0.25:
+		return
+	_lab_sample_t -= 0.25
+	_lab_samples.append(enemies.dummy_damage)
+	if _lab_samples.size() > 21:
+		_lab_samples.remove_at(0)
+	var span := (_lab_samples.size() - 1) * 0.25
+	var dps := (_lab_samples[-1] - _lab_samples[0]) / span if span > 0.0 else 0.0
+	lab_ui.set_dps(dps, enemies.dummy_damage)

@@ -1,0 +1,42 @@
+{
+ "name": "cave_bat",
+ "size": 16,
+ "frames": [
+  {
+   "name": "날개 위",
+   "ms": 60,
+   "advance_px": 1
+  },
+  {
+   "name": "내리는 중",
+   "ms": 60,
+   "advance_px": 1
+  },
+  {
+   "name": "날개 아래",
+   "ms": 60,
+   "advance_px": 1
+  },
+  {
+   "name": "올리는 중",
+   "ms": 60,
+   "advance_px": 1
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  }
+ ],
+ "palette": {
+  "1": "#3b2d58ff",
+  "2": "#7a62a0ff",
+  "3": "#b8a0d8ff",
+  "5": "#e8e0f0ff",
+  "6": "#fff3b0ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

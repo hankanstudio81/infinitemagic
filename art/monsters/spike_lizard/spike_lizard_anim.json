@@ -1,0 +1,64 @@
+{
+ "name": "spike_lizard",
+ "size": 16,
+ "frames": [
+  {
+   "name": "기기 1",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "기기 2",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "기기 3",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "기기 4",
+   "ms": 55,
+   "advance_px": 2
+  },
+  {
+   "name": "조준(가시 세움)",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "발사",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "idle",
+   "from": 4,
+   "to": 4
+  },
+  {
+   "name": "attack",
+   "from": 5,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#2f5a4aff",
+  "2": "#4f9a6eff",
+  "3": "#9ad08aff",
+  "4": "#5a3e2bff",
+  "5": "#efe6c8ff",
+  "6": "#ff4d4dff",
+  "7": "#ffb347ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

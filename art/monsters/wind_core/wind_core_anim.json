@@ -1,0 +1,64 @@
+{
+ "name": "wind_core",
+ "size": 24,
+ "frames": [
+  {
+   "name": "회전 1",
+   "ms": 100,
+   "advance_px": 1
+  },
+  {
+   "name": "회전 2",
+   "ms": 100,
+   "advance_px": 1
+  },
+  {
+   "name": "회전 3",
+   "ms": 100,
+   "advance_px": 1
+  },
+  {
+   "name": "회전 4",
+   "ms": 100,
+   "advance_px": 1
+  },
+  {
+   "name": "회전 5",
+   "ms": 100,
+   "advance_px": 1
+  },
+  {
+   "name": "회전 6",
+   "ms": 100,
+   "advance_px": 1
+  },
+  {
+   "name": "빛남 (쏨)",
+   "ms": 250,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 5
+  },
+  {
+   "name": "attack",
+   "from": 6,
+   "to": 6
+  }
+ ],
+ "palette": {
+  "1": "#22577aff",
+  "2": "#57cc99ff",
+  "3": "#c7f9ccff",
+  "4": "#38a3a5ff",
+  "5": "#e9fff0ff",
+  "6": "#ff4d4dff",
+  "7": "#ffffffff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

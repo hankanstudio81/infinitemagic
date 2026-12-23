@@ -1,0 +1,63 @@
+{
+ "name": "venom_spider",
+ "size": 24,
+ "frames": [
+  {
+   "name": "걷기 1",
+   "ms": 42,
+   "advance_px": 2
+  },
+  {
+   "name": "걷기 2",
+   "ms": 42,
+   "advance_px": 2
+  },
+  {
+   "name": "걷기 3",
+   "ms": 42,
+   "advance_px": 2
+  },
+  {
+   "name": "걷기 4",
+   "ms": 42,
+   "advance_px": 2
+  },
+  {
+   "name": "겨눔",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "독침 쏨",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "idle",
+   "from": 4,
+   "to": 4
+  },
+  {
+   "name": "attack",
+   "from": 5,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#1e1530ff",
+  "2": "#453564ff",
+  "3": "#8a78b8ff",
+  "5": "#f2e6c8ff",
+  "6": "#ff4d4dff",
+  "7": "#9cff5cff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

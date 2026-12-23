@@ -38,3 +38,7 @@ desktop.ini
 
 # 기획서·설계 문서는 비공개 (로컬 doc/context에만 보관, 저장소에 올리지 않는다)
 doc/context/*.md
+
+# 미리보기 이미지까지 doc/context 전체 비공개, 좀비 이전 버전 백업 제외
+doc/context/
+art/monsters/zombie/backup_20261218/

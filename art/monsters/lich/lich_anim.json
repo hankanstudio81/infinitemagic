@@ -1,0 +1,53 @@
+{
+ "name": "lich",
+ "size": 16,
+ "frames": [
+  {
+   "name": "떠다님 1",
+   "ms": 120,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 2",
+   "ms": 120,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 3",
+   "ms": 120,
+   "advance_px": 1
+  },
+  {
+   "name": "떠다님 4",
+   "ms": 120,
+   "advance_px": 1
+  },
+  {
+   "name": "시전",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "attack",
+   "from": 4,
+   "to": 4
+  }
+ ],
+ "palette": {
+  "1": "#2a1e3aff",
+  "2": "#4a3466ff",
+  "3": "#7a5aa0ff",
+  "4": "#d8d0b8ff",
+  "5": "#e0b040ff",
+  "7": "#8ce8ffff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

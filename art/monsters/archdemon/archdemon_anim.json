@@ -1,0 +1,63 @@
+{
+ "name": "archdemon",
+ "size": 24,
+ "frames": [
+  {
+   "name": "가까운 발 디딤",
+   "ms": 54,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감",
+   "ms": 54,
+   "advance_px": 1
+  },
+  {
+   "name": "먼 발 디딤",
+   "ms": 54,
+   "advance_px": 2
+  },
+  {
+   "name": "지나감 2",
+   "ms": 54,
+   "advance_px": 1
+  },
+  {
+   "name": "조준(불덩이 듦)",
+   "ms": 200,
+   "advance_px": 0
+  },
+  {
+   "name": "시전",
+   "ms": 200,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 3
+  },
+  {
+   "name": "idle",
+   "from": 4,
+   "to": 4
+  },
+  {
+   "name": "attack",
+   "from": 5,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#5a1414ff",
+  "2": "#a02a20ff",
+  "3": "#e05a3aff",
+  "4": "#2a1020ff",
+  "5": "#e8d0a0ff",
+  "7": "#ffd060ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

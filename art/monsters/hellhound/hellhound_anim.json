@@ -1,0 +1,54 @@
+{
+ "name": "hellhound",
+ "size": 16,
+ "frames": [
+  {
+   "name": "모음 (뒷발 착지)",
+   "ms": 50,
+   "advance_px": 4
+  },
+  {
+   "name": "뒷발 차기",
+   "ms": 50,
+   "advance_px": 3
+  },
+  {
+   "name": "뻗어 날기",
+   "ms": 50,
+   "advance_px": 6
+  },
+  {
+   "name": "앞발 착지",
+   "ms": 50,
+   "advance_px": 4
+  },
+  {
+   "name": "앞발 넘기",
+   "ms": 50,
+   "advance_px": 3
+  },
+  {
+   "name": "모아 날기",
+   "ms": 50,
+   "advance_px": 4
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#4a1e22ff",
+  "2": "#8a3430ff",
+  "3": "#c0503aff",
+  "4": "#1a1016ff",
+  "5": "#d8c8a0ff",
+  "6": "#fff3b0ff",
+  "7": "#ffd166ff",
+  "K": "#140c22ff",
+  "_": "#00000059"
+ }
+}

@@ -1,0 +1,54 @@
+{
+ "id": "E1",
+ "name": "서리 정령",
+ "size": 24,
+ "frames": [
+  {
+   "name": "가운데",
+   "ms": 100,
+   "advance_px": 0
+  },
+  {
+   "name": "오름",
+   "ms": 100,
+   "advance_px": 0
+  },
+  {
+   "name": "꼭대기",
+   "ms": 100,
+   "advance_px": 0
+  },
+  {
+   "name": "내림",
+   "ms": 100,
+   "advance_px": 0
+  },
+  {
+   "name": "바닥",
+   "ms": 100,
+   "advance_px": 0
+  },
+  {
+   "name": "다시 오름",
+   "ms": 100,
+   "advance_px": 0
+  }
+ ],
+ "tags": [
+  {
+   "name": "move",
+   "from": 0,
+   "to": 5
+  }
+ ],
+ "palette": {
+  "1": "#1b4f78",
+  "2": "#3fa9c9",
+  "3": "#a8f0f2",
+  "4": "#1b6ca8",
+  "5": "#e0fbff",
+  "7": "#e0fbff",
+  "6": "#fff3b0",
+  "K": "#140c22"
+ }
+}

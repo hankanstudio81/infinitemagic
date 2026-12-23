@@ -222,8 +222,8 @@ func _physics_step(delta: float) -> void:
 			var origin: Vector2 = p["origin"]
 			var dir: Vector2 = p["dir"]
 			if p["from_player"]:
-				origin = player.global_position
-				var tgt := enemies.nearest(origin, TARGET_RANGE * 1.5)
+				origin = player.cast_origin() # 지팡이 보주에서 발사
+				var tgt := enemies.nearest(player.global_position, TARGET_RANGE * 1.5)
 				if tgt:
 					dir = (tgt.pos - origin).normalized()
 			_count("echo_casts")
@@ -240,10 +240,10 @@ func _try_cast_slot(s: Slot) -> bool:
 	if not player.can_pay(cost, blood):
 		waiting_for_mana = true
 		return false
-	var origin := player.global_position
-	var tgt := enemies.nearest(origin, TARGET_RANGE)
+	var tgt := enemies.nearest(player.global_position, TARGET_RANGE)
 	if tgt == null:
 		return false
+	var origin := player.cast_origin() # 지팡이 보주에서 발사
 	player.spend(cost, blood)
 	if risk.has("SELF_HP_COST"):
 		player.hp = maxf(1.0, player.hp - 1.0) # 피의 계약 대가

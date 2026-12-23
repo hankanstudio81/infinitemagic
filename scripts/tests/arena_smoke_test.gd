@@ -203,6 +203,40 @@ func _check_pinch() -> void:
 		get_viewport().push_input(u)
 	arena.set_zoom(before) # 사용자 저장값 복구
 
+# 마법 실험실: 주인공 고정 + 왼쪽 무적 허수아비, 직접 조합, 넉백 후 제자리 복귀
+func _check_lab() -> void:
+	arena.enter_lab()
+	await get_tree().process_frame
+	_expect(arena.lab and arena.lab_ui.visible and not arena.spawning and arena.player.locked, "실험실 진입: 패널 표시, 스폰 끔, 주인공 고정")
+	var d := arena.lab_dummy
+	_expect(d != null and d.invincible and d.pos.x < arena.player.position.x and arena.enemies.alive_count == 4, "왼쪽에 무적 몬스터 + 주변 3마리 (%d)" % arena.enemies.alive_count)
+	var home := d.pos
+	var ppos := arena.player.position
+	arena.lab_ui.toggle_element(SpellCompiler.Element.ICE) # 화염+얼음
+	arena.lab_ui.set_form(SpellCompiler.Form.ORB)
+	arena.lab_ui.add_mod("split")
+	arena.lab_ui.add_mod("on_hit")
+	var r: Dictionary = arena.lab_ui.build_recipe()
+	_expect(r["elements"].size() == 2 and r["form"] == SpellCompiler.Form.ORB and r["modifiers"].size() == 2, "직접 조합 → 레시피 (원소2·구체·분열·적중시)")
+	_expect(arena.runtime.slots.size() == 1, "조합한 주문 1개만 장착")
+	for i in range(240):
+		await get_tree().physics_frame
+	_expect(arena.enemies.dummy_damage > 0.0 and d.hp == d.max_hp and d.alive, "허수아비는 피해만 기록되고 죽지 않음 (누적 %d)" % int(arena.enemies.dummy_damage))
+	_expect(arena.player.position == ppos and arena.enemies.alive_count == 4, "주인공은 제자리, 몬스터 4마리 그대로")
+	d.frozen_t = 0.0
+	d.push = Vector2(-400, 0) # 강제 넉백
+	for i in range(6):
+		await get_tree().physics_frame
+	var pushed := home.distance_to(d.pos)
+	arena.runtime.clear_all()
+	arena.runtime.set_loadout([])
+	for i in range(240):
+		await get_tree().physics_frame
+	_expect(pushed > 5.0 and home.distance_to(d.pos) < 1.5, "넉백 %.0fpx 밀린 뒤 제자리 복귀 (남은 거리 %.1f)" % [pushed, home.distance_to(d.pos)])
+	arena.exit_lab()
+	await get_tree().process_frame
+	_expect(not arena.lab and not arena.lab_ui.visible and not arena.player.locked, "실험실 나가기 → 원래 모드")
+
 func _to_window(p: Vector2) -> Vector2:
 	return get_viewport().get_final_transform() * p
 
@@ -218,6 +252,7 @@ func _finish() -> void:
 	await _check_modes()
 	await _check_touch()
 	await _check_pinch()
+	await _check_lab()
 	print("\nARENA SMOKE RESULT: %d failed" % _fails)
 	if DisplayServer.get_name() == "headless":
 		get_tree().quit(_fails)

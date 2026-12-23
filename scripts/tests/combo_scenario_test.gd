@@ -39,6 +39,7 @@ func _ready() -> void:
 	await _case_shot_fx()
 	await _case_reaction_fx()
 	await _case_area_thin()
+	await _case_zone_cast()
 	await _case_feedback()
 
 	print("\nCOMBO SCENARIO RESULT: %d passed, %d failed" % [_passes, _fails])
@@ -266,6 +267,44 @@ func _case_area_thin() -> void:
 			rt._release(o)
 	await _seconds(0.35)
 	_expect(_shown_zones() == 1, "남은 장판이 이어받아 그려짐 (%d)" % _shown_zones())
+
+func _case_zone_cast() -> void:
+	print("\n[장판이 화면 안에 깔리고, 마나를 뺏기지 않음]")
+	await _reset()
+	_dummy(Vector2(0, 220))
+	await _frames(2)
+	var zone := SpellPresets.recipe([E.LIGHTNING], F.ZONE)
+	rt.cast_spell(SpellCompiler.compile(zone), arena.player.cast_origin(), Vector2.DOWN, 0, true)
+	var d := -1.0
+	for o in rt._objs:
+		if o.active and o.kind == SpellRuntime.Kind.ZONE:
+			d = o.pos.distance_to(arena.player.cast_origin())
+	_expect(d > 0.0 and d <= SpellRuntime.ZONE_CAST_RANGE + 1.0, "적이 220 떨어져도 장판은 화면 안 (거리 %.0f)" % d)
+
+	# 앞의 싼 주문들이 마나를 계속 써도 뒤 슬롯의 비싼 장판이 나온다
+	await _reset()
+	_dummy(Vector2(40, 0), 100000.0)
+	var had_god: bool = arena.player.god
+	arena.player.god = false
+	var hog := SpellPresets.recipe([E.SHADOW], F.ARROW, ["split", "split", "pierce"])
+	rt.set_loadout([hog, hog, zone])
+	for i in range(2):
+		rt.slots[i].spell["mana_cost"] = 30.0
+		rt.slots[i].spell["cooldown"] = 0.2
+	rt.slots[2].spell["mana_cost"] = 84.0
+	arena.player.mana = 0.0
+	var zones := 0
+	var last := -1
+	for i in range(int(6.0 * Engine.physics_ticks_per_second)):
+		await get_tree().physics_frame
+		arena.player.hp = ArenaPlayer.MAX_HP
+		for o in rt._objs:
+			if o.active and o.kind == SpellRuntime.Kind.ZONE and o.order > last:
+				last = o.order
+				zones += 1
+	arena.player.god = had_god
+	rt.set_loadout([])
+	_expect(zones >= 1, "싼 주문이 마나를 계속 써도 비싼 장판이 6초 안에 나옴 (%d번)" % zones)
 
 func _case_feedback() -> void:
 	print("\n[타격 피드백: 팝업/이펙트/처치]")

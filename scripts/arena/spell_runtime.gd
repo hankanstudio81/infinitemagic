@@ -17,6 +17,10 @@ const MAX_TRIGGER_CASTS_PER_FRAME := 48
 const MAX_PENDING := 128     # 메아리 재시전 대기열 상한 (트리거 연쇄로 무한히 쌓이지 않게)
 const ECHO_DELAY := 0.4
 const TARGET_RANGE := 240.0
+# 장판 중심의 최대 거리. 적이 더 멀면 그쪽 길목에 깐다 (세로 화면 반폭 180, 가로 화면 반높이 135 안쪽)
+const ZONE_CAST_RANGE := 110.0
+# 마나를 이만큼(초) 기다린 슬롯이 있으면 그 몫을 남겨 둔다: 앞 슬롯이 마나를 독차지하지 않게
+const MANA_WAIT_RESERVE := 0.5
 const TICK := 0.5           # 장판/오라 피해 주기 (표의 피해는 초당)
 const ORBIT_RADIUS := 34.0
 const ORBIT_TICK := 0.4     # 정령이 같은 적을 다시 때리는 간격
@@ -83,6 +87,7 @@ class Slot:
 	var recipe: Dictionary
 	var spell: Dictionary
 	var cd := 0.0
+	var mana_wait := 0.0 # 쿨다운은 끝났는데 마나가 없어 기다린 시간
 	var enabled := true
 
 var player: ArenaPlayer
@@ -237,12 +242,19 @@ func _physics_step(delta: float) -> void:
 		return
 
 	waiting_for_mana = false
+	var reserved := _longest_waiting()
 	for i in range(slots.size()):
 		var s := slots[i]
 		s.cd = maxf(0.0, s.cd - delta)
 		if not s.enabled or s.cd > 0.0:
 			continue
+		var keep := float(reserved.spell["mana_cost"]) if reserved and s != reserved else 0.0
+		if not player.can_pay(float(s.spell["mana_cost"]) + keep, keep == 0.0 and (s.spell["risk_tags"] as Array).has("SELF_HP_COST")):
+			waiting_for_mana = true
+			s.mana_wait += delta
+			continue
 		if _try_cast_slot(s):
+			s.mana_wait = 0.0
 			s.cd = float(s.spell["cooldown"])
 			cast_fired.emit(i)
 
@@ -264,15 +276,21 @@ func _physics_step(delta: float) -> void:
 
 	_update_objects(delta)
 
+# 마나를 가장 오래 기다린 슬롯. 최대 마나로도 못 내는 주문은 다른 슬롯을 막지 않게 제외한다.
+func _longest_waiting() -> Slot:
+	var best: Slot = null
+	var longest := MANA_WAIT_RESERVE
+	for s in slots:
+		if s.enabled and s.mana_wait >= longest and float(s.spell["mana_cost"]) <= ArenaPlayer.MAX_MANA:
+			longest = s.mana_wait
+			best = s
+	return best
+
 func _try_cast_slot(s: Slot) -> bool:
 	var spell := s.spell
 	var risk: Array = spell["risk_tags"]
 	var cost := float(spell["mana_cost"])
 	var blood := risk.has("SELF_HP_COST")
-	# 마나가 없으면 적 탐색도 하지 않는다 (마나 대기 중 매 프레임 탐색 비용 제거)
-	if not player.can_pay(cost, blood):
-		waiting_for_mana = true
-		return false
 	var tgt := enemies.nearest(player.global_position, TARGET_RANGE)
 	if tgt == null:
 		return false
@@ -334,7 +352,7 @@ func _fire(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int, from_pl
 				var at := origin
 				if from_player:
 					var tgt := enemies.nearest(origin, TARGET_RANGE)
-					at = tgt.pos if tgt else origin + dir * 60.0
+					at = origin + (tgt.pos - origin).limit_length(ZONE_CAST_RANGE) if tgt else origin + dir * 60.0
 				if n > 1:
 					at += Vector2.from_angle(TAU * k / n) * float(spell["radius"]) * 0.8
 				_spawn_area(Kind.ZONE, spell, tex, at, depth, false)

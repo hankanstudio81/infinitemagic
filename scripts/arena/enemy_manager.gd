@@ -63,6 +63,7 @@ class Enemy:
 	var speed := 40.0
 	var radius := 6.0
 	var contact := 5.0
+	var power := 1.0 # 보스 광폭화 배수 (평소 1)
 	var sprite: Sprite2D
 	var flash := 0.0
 	var chill_stacks := 0
@@ -124,6 +125,8 @@ var _anim_ms := PackedFloat32Array()
 var _anim_mult := PackedFloat32Array()
 var _serial := 0
 var alive_count := 0
+var ranged_count := 0 # 살아 있는 원거리·마법 적 수 (동시 상한용)
+var dmg_mult := 1.0   # 시간에 따른 적 피해 배수 (arena가 시간표에서 넣는다)
 var last_spawned: Enemy # 테스트에서 방금 만든 적을 직접 다루기 위한 참조
 var boss: Enemy        # 살아 있는 보스 (HUD 체력바용)
 var dummy_damage := 0.0 # 무적 적이 받은 누적 피해 (실험실 DPS 측정)
@@ -209,6 +212,7 @@ func reset() -> void:
 		if en.alive:
 			_release(en)
 	_clear_grid()
+	dmg_mult = 1.0
 	_shot_n = 0
 	_shot_layer.queue_redraw()
 
@@ -236,6 +240,7 @@ func spawn(type: int, pos: Vector2, hp_mult: float = 1.0, rank: int = MonsterDat
 	en.speed = float(d["speed"]) * randf_range(0.9, 1.1)
 	en.radius = MonsterData.radius_of(type, rank)
 	en.contact = float(d["contact"]) * float(rd["contact"])
+	en.power = 1.0
 	en.element = int(d["element"])
 	en.traits = MonsterData.traits_of(type, rank)
 	en.ranged = d.has("shot")
@@ -294,6 +299,8 @@ func spawn(type: int, pos: Vector2, hp_mult: float = 1.0, rank: int = MonsterDat
 	en.tint = 0
 	en.sprite.visible = true
 	alive_count += 1
+	if en.ranged:
+		ranged_count += 1
 	last_spawned = en
 	return true
 
@@ -306,6 +313,16 @@ func _release(en: Enemy) -> void:
 	en.sprite.visible = false
 	_free.append(en.idx)
 	alive_count -= 1
+	if en.ranged:
+		ranged_count -= 1
+
+# 보스 광폭화 한 단계: 속도·피해가 처음 값의 10%씩 오르고, 원거리 보스는 점점 다가온다
+func rage(en: Enemy) -> void:
+	var k := 1.0 + MonsterData.RAGE_STEP / en.power
+	en.power += MonsterData.RAGE_STEP
+	en.speed *= k
+	en.contact *= k
+	en.keep_range *= 0.9
 
 var last_us := 0 # 이 시스템이 지난 프레임에 쓴 시간 (디버그 HUD/테스트용)
 
@@ -401,7 +418,7 @@ func _physics_process(delta: float) -> void:
 					en.pos += sep / l * (min_d - l) * 0.5
 		bucket.append(en)
 		if player and dist < en.radius + player.radius and not en.anchored:
-			player.take_damage(en.contact)
+			player.take_damage(en.contact * dmg_mult)
 		_update_sprite(en, delta)
 	_update_shots(delta)
 	last_us = Time.get_ticks_usec() - t0
@@ -802,7 +819,7 @@ func _fire_shot(en: Enemy, dir: Vector2) -> void:
 	_shot_pos[i] = start
 	_shot_vel[i] = dir * spd
 	_shot_life[i] = float(sh["range"]) * 1.6 / spd
-	_shot_dmg[i] = float(sh["dmg"]) * float(MonsterData.RANK_DATA[en.rank]["contact"])
+	_shot_dmg[i] = float(sh["dmg"]) * float(MonsterData.RANK_DATA[en.rank]["contact"]) * en.power * dmg_mult
 	_shot_r[i] = float(sh["radius"])
 	var k := int(roundf(dir.angle() / (PI * 0.25))) & 7
 	if sh.has("look"):

@@ -345,16 +345,61 @@ const TYPES := [
 	 "anim": ANIM_RUNE_WATCHER, "xp": 6},
 ]
 
+# ---------------------------------------------------------------- 난이도 시간표 (보통)
+# STAGE_T의 각 시각(초)에서의 값. 사이는 직선으로 잇고, 마지막 시각 뒤로는 마지막 값을 유지한다.
+# 난이도를 고칠 때는 해당 시각의 값만 바꾸면 된다 (arena._spawn_enemies가 읽는다).
+const STAGE_T := [0.0, 60.0, 150.0, 300.0, 450.0, 600.0, 900.0, 1200.0]
+const STAGE_RATE := [1.5, 2.6, 4.0, 6.0, 8.0, 10.0, 13.0, 16.0]             # 초당 등장 수
+const STAGE_CAP := [25.0, 45.0, 70.0, 100.0, 130.0, 160.0, 200.0, 240.0]    # 화면에 살아 있는 적 상한
+const STAGE_HP := [1.0, 1.1, 1.5, 2.4, 3.6, 5.0, 8.5, 13.0]                 # 적 체력 배수
+const STAGE_DMG := [1.0, 1.0, 1.1, 1.2, 1.3, 1.45, 1.65, 1.8]               # 적 피해 배수
+# 물결: 보스 주기(150초)마다 쌓기 → 몰려오기 → 숨 고르기. 보스가 살아 있으면 BOSS 배수를 넘지 않는다
+const WAVE_SURGE_AT := 80.0
+const WAVE_REST_AT := 115.0
+const WAVE_BUILD := 0.85
+const WAVE_SURGE := 1.6
+const WAVE_REST := 0.6
+const WAVE_BOSS := 0.5
+const WAVE_SURGE_CAP := 1.25
+# 원거리·마법 적 동시 상한: 기본 4마리, 75초마다 1마리씩 증가
+const RANGED_BASE := 4.0
+const RANGED_EVERY := 75.0
+# 보스: 체력은 종류와 상관없이 BOSS_HP × 체력 배수. RAGE_AFTER초 안에 못 잡으면 RAGE_EVERY초마다 점점 강해진다
+const BOSS_HP := 800.0
+const RAGE_AFTER := 90.0
+const RAGE_EVERY := 10.0
+const RAGE_STEP := 0.1
+const RAGE_MAX := 10
+# 처치 회복 (등급 순서: 일반, 챔피언, 보스)
+const KILL_HEAL := [0.0, 8.0, 50.0]
+
+# 지금 시각이 속한 시간표 구간 (이전 구간 번호부터 앞으로만 찾는다)
+static func stage_index(t: float, from: int) -> int:
+	var i := from if t >= STAGE_T[from] else 0
+	while i < STAGE_T.size() - 2 and t >= STAGE_T[i + 1]:
+		i += 1
+	return i
+
+static func stage_value(table: Array, i: int, t: float) -> float:
+	var a: float = STAGE_T[i]
+	var b: float = STAGE_T[i + 1]
+	return lerpf(table[i], table[i + 1], clampf((t - a) / (b - a), 0.0, 1.0))
+
+static func champion_chance(t: float) -> float:
+	return clampf(0.01 + t / 1200.0 * 0.03, 0.01, 0.04)
+
 # 새 몬스터 등장표 (arena._roll_new_type): TYPES 순서대로 "spawn"이 있는 종만. 처음 한 번 만든다
 static var SPAWN_TYPES := PackedInt32Array()
 static var SPAWN_AT := PackedFloat32Array()
 static var SPAWN_CHANCE := PackedFloat32Array()
 static var _large := PackedByteArray()
+static var _ranged := PackedByteArray()
 
 static func _static_init() -> void:
 	for i in range(TYPES.size()):
 		var d: Dictionary = TYPES[i]
 		_large.append(1 if int(d["size"]) == Size.LARGE else 0)
+		_ranged.append(1 if d.has("shot") else 0)
 		if d.has("spawn"):
 			SPAWN_TYPES.append(i)
 			SPAWN_AT.append(float(d["spawn"][0]))
@@ -363,6 +408,9 @@ static func _static_init() -> void:
 # 대형 (처치 시 강한 타격감·히트스톱)
 static func is_large(type: int) -> bool:
 	return _large[type] == 1
+
+static func is_ranged(type: int) -> bool:
+	return _ranged[type] == 1
 
 static func radius_of(type: int, rank: int) -> float:
 	return SIZE_RADIUS[int(TYPES[type]["size"])] * float(RANK_DATA[rank]["scale"])

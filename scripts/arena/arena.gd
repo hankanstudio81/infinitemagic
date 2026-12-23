@@ -15,7 +15,6 @@ extends Node2D
 # 아레나 크기는 화면 모드(DisplayMode)마다 다르다: 모바일 720x1280(세로), 일반 1280x720(가로)
 var arena_rect := Rect2(0, 0, 720, 1280)
 var mode := DisplayMode.Mode.MOBILE
-const MAX_ALIVE := 350
 
 @export var autopilot := false
 @export var start_loadout := 0
@@ -44,6 +43,9 @@ var xp_next := 5
 var forge_count := 0 # 합성 확정 횟수 (테스트/디버그)
 var shards := 0      # 분해 조각 (런 동안 유지, 재시작 시 0)
 var _next_boss_t := BOSS_EVERY
+var _stage := 0      # 난이도 시간표 구간 (MonsterData.STAGE_T)
+var _rage_t := 0.0   # 다음 광폭화 시각
+var _rage_n := 0
 var _bar_boss: EnemyManager.Enemy
 
 # ---- 마법 실험실 (주인공 고정 + 왼쪽 무적 허수아비 + 하단 조합 패널)
@@ -81,7 +83,7 @@ const GEM_VALUE := {EnemyManager.Type.GRUNT: 1, EnemyManager.Type.RUNNER: 1, Ene
 	EnemyManager.Type.ARCHER: 2, EnemyManager.Type.IMP: 2, EnemyManager.Type.FROST: 3}
 const BOSS_EVERY := 150.0       # 보스 등장 주기 (초)
 const CHAMPION_AFTER := 60.0    # 챔피언 등장 시작 시점
-const CHAMPION_CHANCE := 0.02
+const BOSS_TYPES: Array[int] = [EnemyManager.Type.BRUTE, EnemyManager.Type.FROST, EnemyManager.Type.IMP]
 const COMBO_WINDOW := 1.2
 
 var elapsed := 0.0
@@ -372,6 +374,7 @@ func _on_enemy_killed(pos: Vector2, type: int, rank: int = 0) -> void:
 	if rank == MonsterData.Rank.BOSS:
 		add_shake(6.0)
 		popups.spawn_text(pos + Vector2(0, -30), "보스 처치!", Color(1.0, 0.85, 0.3))
+	player.heal(MonsterData.KILL_HEAL[rank])
 	if leveling:
 		gems.drop(pos, int(GEM_VALUE.get(type, MonsterData.TYPES[type].get("xp", 1))) * int(MonsterData.RANK_DATA[rank]["xp"]))
 
@@ -383,7 +386,7 @@ func _on_overload_maxed() -> void:
 
 # ---------------------------------------------------------------- 경험치 / 레벨업
 static func xp_for(lv: int) -> int:
-	return 5 + (lv - 1) * 5 + int(pow(lv - 1, 1.5))
+	return 5 + (lv - 1) * 3 + int(pow(lv - 1, 1.8))
 
 func _reset_progress() -> void:
 	level = 1
@@ -582,43 +585,72 @@ func _update_bars() -> void:
 		_bar_boss = b
 		hud_bars.boss_name = ("보스 " + str(MonsterData.TYPES[b.type]["name"])) if b else ""
 
+# 난이도 시간표(MonsterData.STAGE_*)와 물결에 따라 적을 내보낸다
 func _spawn_enemies(delta: float) -> void:
-	# 초당 스폰 수가 시간에 따라 증가 (3 → 최대 28마리/초)
-	var rate := minf(28.0, 3.0 + elapsed * 0.25)
-	_spawn_acc += rate * delta
-	var hp_mult := 1.0 + elapsed / 90.0
+	_stage = MonsterData.stage_index(elapsed, _stage)
+	var hp_mult := MonsterData.stage_value(MonsterData.STAGE_HP, _stage, elapsed)
+	var cap := MonsterData.stage_value(MonsterData.STAGE_CAP, _stage, elapsed)
+	enemies.dmg_mult = MonsterData.stage_value(MonsterData.STAGE_DMG, _stage, elapsed)
+	var c := fmod(elapsed, BOSS_EVERY)
+	var wave := MonsterData.WAVE_BUILD
+	if c >= MonsterData.WAVE_REST_AT:
+		wave = MonsterData.WAVE_REST
+	elif c >= MonsterData.WAVE_SURGE_AT:
+		wave = MonsterData.WAVE_SURGE
+		cap *= MonsterData.WAVE_SURGE_CAP
+	if enemies.boss:
+		wave = minf(wave, MonsterData.WAVE_BOSS)
+	_spawn_acc += MonsterData.stage_value(MonsterData.STAGE_RATE, _stage, elapsed) * wave * delta
 	while _spawn_acc >= 1.0:
 		_spawn_acc -= 1.0
-		if enemies.alive_count >= MAX_ALIVE:
+		if enemies.alive_count >= cap:
 			_spawn_acc = 0.0
 			break
 		var t := _roll_new_type()
 		if t < 0:
 			t = _roll_type()
+		# 원거리·마법 적이 이미 많으면 근접 적으로 바꿔 탄이 화면을 덮지 않게 한다
+		if MonsterData.is_ranged(t) and enemies.ranged_count >= MonsterData.RANGED_BASE + elapsed / MonsterData.RANGED_EVERY:
+			t = EnemyManager.Type.RUNNER if randf() < 0.5 else EnemyManager.Type.GRUNT
 		var rank := MonsterData.Rank.NORMAL
-		if elapsed > CHAMPION_AFTER and randf() < CHAMPION_CHANCE:
+		if elapsed > CHAMPION_AFTER and randf() < MonsterData.champion_chance(elapsed):
 			rank = MonsterData.Rank.CHAMPION
 		enemies.spawn(t, _spawn_point(), hp_mult, rank)
-	# 보스: BOSS_EVERY초마다 1마리 (살아 있는 보스가 없을 때)
-	if elapsed >= _next_boss_t:
-		_next_boss_t += BOSS_EVERY
-		if enemies.boss == null:
-			var bt: int = [EnemyManager.Type.BRUTE, EnemyManager.Type.FROST, EnemyManager.Type.IMP][int(elapsed / BOSS_EVERY) % 3]
-			if enemies.spawn(bt, _spawn_point(), hp_mult, MonsterData.Rank.BOSS):
-				popups.spawn_text(player.position + Vector2(0, -34), "보스 등장: " + str(MonsterData.TYPES[bt]["name"]), Color(1.0, 0.4, 0.5))
+	_tick_boss(hp_mult)
 
-# 시간에 따라 등장 몬스터가 늘어난다: 좀비 → 들개(15초) → 궁수(30초) → 골렘·임프(45초) → 서리 정령(75초)
+# 보스: BOSS_EVERY초마다 1마리. 앞 보스가 살아 있으면 잡은 뒤에 나온다. 오래 못 잡으면 광폭화
+func _tick_boss(hp_mult: float) -> void:
+	var b := enemies.boss
+	if b:
+		if elapsed >= _rage_t and _rage_n < MonsterData.RAGE_MAX:
+			if _rage_n == 0:
+				popups.spawn_text(player.position + Vector2(0, -34), "보스 광폭화!", Color(1.0, 0.4, 0.5))
+			_rage_n += 1
+			_rage_t = elapsed + MonsterData.RAGE_EVERY
+			enemies.rage(b)
+		return
+	if elapsed < _next_boss_t:
+		return
+	_next_boss_t += BOSS_EVERY
+	var bt: int = BOSS_TYPES[int(elapsed / BOSS_EVERY) % BOSS_TYPES.size()]
+	var type_hp: float = float(MonsterData.TYPES[bt]["hp"]) * float(MonsterData.RANK_DATA[MonsterData.Rank.BOSS]["hp"])
+	if enemies.spawn(bt, _spawn_point(), MonsterData.BOSS_HP * hp_mult / type_hp, MonsterData.Rank.BOSS):
+		_rage_n = 0
+		_rage_t = elapsed + MonsterData.RAGE_AFTER
+		popups.spawn_text(player.position + Vector2(0, -34), "보스 등장: " + str(MonsterData.TYPES[bt]["name"]), Color(1.0, 0.4, 0.5))
+
+# 시간에 따라 등장 몬스터가 늘어난다: 좀비 → 들개(20초) → 궁수(1분) → 임프(1분 40초) → 골렘(2분 30초) → 서리 정령(3분)
 func _roll_type() -> int:
 	var roll := randf()
-	if elapsed > 75.0 and roll < 0.06:
+	if elapsed > 180.0 and roll < 0.06:
 		return EnemyManager.Type.FROST
-	if elapsed > 45.0 and roll < 0.13:
+	if elapsed > 150.0 and roll < 0.11:
 		return EnemyManager.Type.BRUTE
-	if elapsed > 45.0 and roll < 0.20:
+	if elapsed > 100.0 and roll < 0.20:
 		return EnemyManager.Type.IMP
-	if elapsed > 30.0 and roll < 0.30:
+	if elapsed > 60.0 and roll < 0.30:
 		return EnemyManager.Type.ARCHER
-	if elapsed > 15.0 and roll < 0.55:
+	if elapsed > 20.0 and roll < 0.55:
 		return EnemyManager.Type.RUNNER
 	return EnemyManager.Type.GRUNT
 

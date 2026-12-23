@@ -19,13 +19,90 @@ const ELEMENT_COLORS := {
 	SpellCompiler.Element.SHADOW:    [Color("9d4edd"), Color("e0aaff"), Color("240046")],
 }
 
+# 화살·구체는 그려 둔 시트를 쓴다 (art/fx/spell_shots.py). 줄 = 원소, 칸 = 화살 2장 + 구체 2장.
+const SHOT_SHEET: Texture2D = preload("res://assets/sprites/fx/spell_shots.png")
+const SHOT_ROW := 17
+const ARROW_CELL := Vector2i(24, 11)
+const ORB_CELL := Vector2i(17, 17)
+const SHOT_FRAMES := 2
+const SHOT_PAD := 1 # 진화 외곽선이 들어갈 여백
+
 static var _texture_cache: Dictionary = {}
+static var _shot_sheet_img: Image
+
+static func has_shot(form: int) -> bool:
+	return form == SpellCompiler.Form.ARROW or form == SpellCompiler.Form.ORB
+
+# 날아가는 투사체 텍스처: 프레임 SHOT_FRAMES장을 가로로 붙인 한 장 (Sprite2D.hframes로 넘긴다).
+# 이중 원소는 첫 원소의 모양을 쓰고, 화살은 꼬리 쪽 절반의 기본색·어두운색을,
+# 구체는 테두리(어두운색)를 둘째 원소 색으로 바꾼다.
+static func get_shot(compiled_spell: Dictionary) -> ImageTexture:
+	var key := _cache_key_for(compiled_spell) + "|SHOT"
+	if _texture_cache.has(key):
+		return _texture_cache[key]
+	var cell_w := (ARROW_CELL.x if int(compiled_spell["form"]) == SpellCompiler.Form.ARROW else ORB_CELL.x) + SHOT_PAD * 2
+	var cell_h := (ARROW_CELL.y if int(compiled_spell["form"]) == SpellCompiler.Form.ARROW else ORB_CELL.y) + SHOT_PAD * 2
+	var img := Image.create(cell_w * SHOT_FRAMES, cell_h, false, Image.FORMAT_RGBA8)
+	for f in range(SHOT_FRAMES):
+		var cell := _shot_cell(compiled_spell, f)
+		img.blit_rect(cell, Rect2i(0, 0, cell_w, cell_h), Vector2i(f * cell_w, 0))
+	var tex := ImageTexture.create_from_image(img)
+	_texture_cache[key] = tex
+	return tex
+
+static func _shot_cell(compiled_spell: Dictionary, frame: int) -> Image:
+	if _shot_sheet_img == null:
+		_shot_sheet_img = SHOT_SHEET.get_image()
+		_shot_sheet_img.convert(Image.FORMAT_RGBA8)
+	var elements: Array = compiled_spell.get("elements", [])
+	var e1: int = int(elements[0]) if not elements.is_empty() else SpellCompiler.Element.SHADOW
+	if not ELEMENT_COLORS.has(e1):
+		e1 = SpellCompiler.Element.SHADOW
+	var arrow := int(compiled_spell["form"]) == SpellCompiler.Form.ARROW
+	var cell := ARROW_CELL if arrow else ORB_CELL
+	var src := Vector2i(frame * ARROW_CELL.x if arrow else SHOT_FRAMES * ARROW_CELL.x + frame * ORB_CELL.x, e1 * SHOT_ROW)
+	var out := Image.create(cell.x + SHOT_PAD * 2, cell.y + SHOT_PAD * 2, false, Image.FORMAT_RGBA8)
+	out.blit_rect(_shot_sheet_img, Rect2i(src, cell), Vector2i(SHOT_PAD, SHOT_PAD))
+	var pal1 := palette_for(elements, 0)
+	if elements.size() > 1:
+		var pal2 := palette_for(elements, 1)
+		var base: Color = pal1[0]
+		var dark: Color = pal1[2]
+		for y in range(out.get_height()):
+			for x in range(out.get_width()):
+				if arrow and x * 2 >= out.get_width():
+					continue
+				var c := out.get_pixel(x, y)
+				if c.a > 0.0:
+					if arrow and c.is_equal_approx(base):
+						out.set_pixel(x, y, pal2[0])
+					elif c.is_equal_approx(dark):
+						out.set_pixel(x, y, pal2[2] if arrow else pal2[0])
+	var evo := int(compiled_spell.get("evolution", 0))
+	if evo > 0:
+		_evolve_outline(out, pal1, evo)
+	return out
+
+# UI 아이콘용: 투사체 첫 장을 정사각 칸 가운데에 놓는다
+static func _shot_icon(compiled_spell: Dictionary, size: int) -> ImageTexture:
+	var cell := _shot_cell(compiled_spell, 0)
+	var k := maxi(1, size / maxi(cell.get_width(), cell.get_height()))
+	if k > 1:
+		cell.resize(cell.get_width() * k, cell.get_height() * k, Image.INTERPOLATE_NEAREST)
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.blit_rect(cell, Rect2i(Vector2i.ZERO, cell.get_size()), (Vector2i(size, size) - cell.get_size()) / 2)
+	return ImageTexture.create_from_image(img)
 
 static func get_or_bake(compiled_spell: Dictionary, size: int = 16) -> ImageTexture:
 	size = clampi(size, MIN_SIZE, MAX_SIZE)
 	var key := _cache_key_for(compiled_spell) + "|S" + str(size)
 	if _texture_cache.has(key):
 		return _texture_cache[key]
+
+	if size >= 32 and has_shot(int(compiled_spell.get("form", SpellCompiler.Form.ARROW))):
+		var icon := _shot_icon(compiled_spell, size)
+		_texture_cache[key] = icon
+		return icon
 
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	img.fill(TRANSPARENT)
@@ -88,7 +165,7 @@ static func _sample_formula(
 	match form:
 		SpellCompiler.Form.ARROW:
 			# 오른쪽을 향하는 날카로운 화살 촉 공식
-			if absf(dy) <= (dx + 6.0) * 0.45 and dx >= -5.0 and dx <= 6.5:
+			if absf(dy) <= (6.0 - dx) * 0.45 and dx >= -6.5 and dx <= 5.0:
 				if norm_dist < 0.25 or (overload and checker):
 					return pal1[1] # 코어 발광
 				return pal1[0] if checker else pal2[0]

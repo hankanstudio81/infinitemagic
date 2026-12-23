@@ -29,6 +29,9 @@ const HITSTOP_OFF_AT := 50.0    # 게이지가 이만큼 차면 히트스톱 생
 const CRIT_COLOR := Color(1.0, 0.95, 0.46)
 const CHAIN_POPUP := Color(1.0, 0.9, 0.0)
 const CHAIN_COLOR := Color("ffffff")    # 번개 팔레트 코어색 (매 연쇄마다 배열을 만들지 않도록 상수)
+const SHOT_FRAME_TIME := 0.08   # 투사체 깜빡임 간격
+const ARROW_OFFSET := Vector2(-5, 0) # 화살 촉이 판정 중심에 오도록 그림을 뒤로 민다
+const ARROW_SNAP := PI / 16.0   # 그림 각도만 11.25도 단위로 맞춘다 (어중간한 각도의 픽셀 깨짐 방지). 이동 방향은 그대로
 const NO_ELEMENTS: Array = []
 # 카운터 키 문자열을 매 적중마다 이어 붙이지 않도록 미리 만든 키
 const REACTION_KEYS := {"STEAM": "reaction_STEAM", "SHATTER": "reaction_SHATTER", "FIRESTORM": "reaction_FIRESTORM",
@@ -100,6 +103,9 @@ var _pending: Array[Dictionary] = []  # 메아리 재시전 대기열
 var _trigger_budget := MAX_TRIGGER_CASTS_PER_FRAME
 var _spawn_counter := 0
 var _bucket_t := 0.0
+var _shot_t := 0.0
+var _shot_frame := 0          # 모든 투사체가 시계 하나를 같이 쓴다
+var _shot_flip := false       # 이번 프레임에 그림이 바뀌었는가
 var _buckets := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 var _bucket_i := 0
 var _buf: Array = []
@@ -134,9 +140,17 @@ func set_loadout(recipes: Array) -> void:
 
 # 조합이 확정되는 시점에 하위 주문까지 텍스처를 미리 구워 둔다.
 func _prebake(spell: Dictionary) -> void:
-	PixelEffectGenerator.get_or_bake(spell, _tex_size(spell["form"]))
+	_bake_textures(spell)
 	for sub in spell["triggered_spells"]:
 		_prebake(sub)
+
+# 텍스처를 컴파일된 주문에 붙여 둔다: 시전·폭발 때 캐시 키 문자열을 만들지 않는다.
+#   tex = 몸체, burst_tex = 구체 폭발 그림
+static func _bake_textures(spell: Dictionary) -> void:
+	var form: int = spell["form"]
+	var formula := PixelEffectGenerator.get_or_bake(spell, _tex_size(form))
+	spell["burst_tex"] = formula
+	spell["tex"] = PixelEffectGenerator.get_shot(spell) if PixelEffectGenerator.has_shot(form) else formula
 
 static func _tex_size(form: int) -> int:
 	match form:
@@ -266,7 +280,9 @@ func _fire(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int, from_pl
 		dir = Vector2.from_angle(randf() * TAU)
 	var n := maxi(1, int(spell["proj_count"]))
 	var form: int = spell["form"]
-	var tex := PixelEffectGenerator.get_or_bake(spell, _tex_size(form))
+	if not spell.has("tex"):
+		_bake_textures(spell) # 슬롯을 거치지 않은 직접 시전
+	var tex: Texture2D = spell["tex"]
 	match form:
 		F.ARROW, F.ORB:
 			var spread := minf(deg_to_rad(12.0) * (n - 1), deg_to_rad(150.0))
@@ -283,7 +299,11 @@ func _fire(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int, from_pl
 				o.pierce_left = int(spell["pierce"])
 				o.bounce_left = int(spell["bounce"])
 				o.homing = float(spell["homing"])
-				o.sprite.rotation = a
+				o.sprite.hframes = PixelEffectGenerator.SHOT_FRAMES
+				o.sprite.frame = (_shot_frame + o.idx) & 1
+				if form == F.ARROW:
+					o.sprite.offset = ARROW_OFFSET
+					o.sprite.rotation = snappedf(a, ARROW_SNAP) # 구체는 세워 둔 채로 난다 (회전하면 픽셀이 깨진다)
 		F.WAVE:
 			for k in range(n):
 				var a := dir.angle() + (0.0 if n == 1 else lerpf(-PI * 0.6, PI * 0.6, float(k) / (n - 1)))
@@ -366,6 +386,9 @@ func _spawn(kind: int, spell: Dictionary, tex: Texture2D, pos: Vector2, depth: i
 	o.homing = 0.0
 	o.follow_player = false
 	o.spin = 0.0
+	o.sprite.frame = 0
+	o.sprite.hframes = 1
+	o.sprite.offset = Vector2.ZERO
 	o.sprite.texture = tex
 	o.sprite.position = pos
 	o.sprite.rotation = 0.0
@@ -391,6 +414,11 @@ func _expire(o: SpellObj) -> void:
 
 # ---------------------------------------------------------------- 오브젝트 갱신
 func _update_objects(delta: float) -> void:
+	_shot_t += delta
+	_shot_flip = _shot_t >= SHOT_FRAME_TIME
+	if _shot_flip:
+		_shot_t = fmod(_shot_t, SHOT_FRAME_TIME)
+		_shot_frame ^= 1
 	for o in _objs:
 		if not o.active:
 			continue
@@ -426,7 +454,10 @@ func _update_projectile(o: SpellObj, delta: float) -> void:
 			var cur := o.vel.angle()
 			var turn := clampf(wrapf(want - cur, -PI, PI), -o.homing * 6.0 * delta, o.homing * 6.0 * delta)
 			o.vel = o.vel.rotated(turn)
-			o.sprite.rotation = o.vel.angle() # 방향이 바뀌는 투사체만 매 프레임 회전 갱신
+			if o.spell["form"] == F.ARROW:
+				o.sprite.rotation = snappedf(o.vel.angle(), ARROW_SNAP) # 방향이 바뀌는 투사체만 매 프레임 회전 갱신
+	if _shot_flip:
+		o.sprite.frame = (_shot_frame + o.idx) & 1
 	o.pos += o.vel * delta
 	o.sprite.position = o.pos.round()
 	if not _bounds.has_point(o.pos):
@@ -462,14 +493,14 @@ func _update_projectile(o: SpellObj, delta: float) -> void:
 			var nxt := enemies.nearest(o.pos, 140.0, o.hit)
 			if nxt:
 				o.vel = (nxt.pos - o.pos).normalized() * o.vel.length()
-				o.sprite.rotation = o.vel.angle()
+				o.sprite.rotation = snappedf(o.vel.angle(), ARROW_SNAP)
 				return
 		_expire(o)
 		return
 
 func _explode(o: SpellObj, spell: Dictionary, at: Vector2, dir: Vector2) -> void:
 	var r: float = spell["radius"]
-	vfx.flash(at, o.tex, Color(1, 1, 1, 0.95), r, 0.2)
+	vfx.flash(at, spell["burst_tex"], Color(1, 1, 1, 0.95), r, 0.2)
 	var targets := _take_buf()
 	enemies.query_circle(at, r, targets)
 	var depth := o.depth

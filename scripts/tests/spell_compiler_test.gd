@@ -186,11 +186,12 @@ func _check_generator(compiled: Dictionary) -> void:
 					opaque += 1
 		_expect(opaque > 8, "형태 %s 텍스처에 픽셀 존재 (%d px)" % [SpellCompiler.Form.keys()[form], opaque])
 
-	# 32px 화살은 16px 화살의 약 4배 면적 (공식 스케일링 확인)
-	var arrow := SpellCompiler.compile({"elements": [E.ICE], "form": F.ARROW})
-	var a16 := _count_opaque(PixelEffectGenerator.get_or_bake(arrow, 16).get_image())
-	var a32 := _count_opaque(PixelEffectGenerator.get_or_bake(arrow, 32).get_image())
-	_expect(a32 > a16 * 3, "32px 화살이 크기에 비례해 확대 (%d → %d px)" % [a16, a32])
+	# 공식으로 그리는 형태는 32px이 16px의 약 4배 면적 (화살·구체는 시트를 쓰므로 파동으로 확인)
+	var wave := SpellCompiler.compile({"elements": [E.ICE], "form": F.WAVE})
+	var a16 := _count_opaque(PixelEffectGenerator.get_or_bake(wave, 16).get_image())
+	var a32 := _count_opaque(PixelEffectGenerator.get_or_bake(wave, 32).get_image())
+	_expect(a32 > a16 * 3, "32px 파동이 크기에 비례해 확대 (%d → %d px)" % [a16, a32])
+	_check_shots()
 
 	# cache_key 없는 딕셔너리 두 개가 같은 텍스처를 공유하지 않아야 함
 	var ka := PixelEffectGenerator.get_or_bake({"form": F.ARROW, "elements": [E.FIRE]})
@@ -200,6 +201,24 @@ func _check_generator(compiled: Dictionary) -> void:
 	_expect(kc != null, "빈 원소 배열도 그림자 팔레트로 베이크")
 	var kd := PixelEffectGenerator.get_or_bake(compiled, 1000)
 	_expect(kd.get_size() == Vector2(PixelEffectGenerator.MAX_SIZE, PixelEffectGenerator.MAX_SIZE), "크기 상한 클램프")
+
+# 시트 투사체: 원소 6종 모두 두 장이 비어 있지 않고 서로 다르며, 화살 촉은 오른쪽(진행 방향)을 향한다
+func _check_shots() -> void:
+	for form in [F.ARROW, F.ORB]:
+		for e in E.values():
+			var img := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [e], "form": form})).get_image()
+			var w := img.get_width() / PixelEffectGenerator.SHOT_FRAMES
+			var f0 := img.get_region(Rect2i(0, 0, w, img.get_height()))
+			var f1 := img.get_region(Rect2i(w, 0, w, img.get_height()))
+			_expect(_count_opaque(f0) > 30 and _count_opaque(f1) > 30 and f0.get_data() != f1.get_data(),
+				"투사체 시트 %s/%s 두 장" % [E.keys()[e], F.keys()[form]])
+	var ice := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [E.ICE], "form": F.ARROW})).get_image()
+	var cell := ice.get_region(Rect2i(0, 0, ice.get_width() / 2, ice.get_height())).get_used_rect()
+	var tip := _count_opaque(ice.get_region(Rect2i(cell.end.x - 3, 0, 3, ice.get_height())))
+	_expect(tip <= 3, "화살 촉이 오른쪽에서 뾰족함 (끝 3칸 %d px)" % tip)
+	var mono := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [E.FIRE], "form": F.ARROW}))
+	var dual := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [E.FIRE, E.ICE], "form": F.ARROW}))
+	_expect(mono.get_image().get_data() != dual.get_image().get_data(), "이중 원소는 꼬리 색이 다름")
 
 func _count_opaque(img: Image) -> int:
 	var n := 0

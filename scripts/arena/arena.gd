@@ -7,7 +7,7 @@
 # 게임 내 텍스트는 한글. 폰트는 UiFont가 고른다 (웹은 assets/fonts에 한글 폰트 파일이 있어야 보인다).
 # 조작: WASD/방향키 이동 · 1/2/3 슬롯 켜기/끄기 · Tab 로드아웃 변경 · R 재시작
 # 화면 모드: F2 또는 오른쪽 위 MODE 버튼으로 모바일(세로·터치) ↔ 일반(가로·키보드) 전환
-# 테스트용: F1 디버그 HUD · G 무적+무한 마나 · P 일시정지 · F3 적 100마리 소환 · F4 즉시 레벨업
+# 테스트용: F1 디버그 HUD · G 무적 · P 일시정지 · F3 적 100마리 소환 · F4 즉시 레벨업
 # (모바일은 하단 LOAD/R/DBG 버튼, DBG를 켜면 GOD/II/+100/LV+ 버튼 줄이 열린다)
 class_name Arena
 extends Node2D
@@ -340,7 +340,6 @@ func restart() -> void:
 	vfx.clear_all()
 	popups.clear_all()
 	player.hp = ArenaPlayer.MAX_HP
-	player.mana = ArenaPlayer.MAX_MANA
 	player.dead = false
 	get_tree().paused = false
 	player.position = arena_rect.get_center()
@@ -860,22 +859,21 @@ func _refresh_slot_icons() -> void:
 
 func _update_hud() -> void:
 	var lines: Array[String] = []
-	lines.append("HP %d/%d   MANA %d/%d%s" % [int(player.hp), int(ArenaPlayer.MAX_HP), int(player.mana), int(ArenaPlayer.MAX_MANA),
-		"  (low mana)" if runtime.waiting_for_mana else ""])
+	lines.append("HP %d/%d" % [int(player.hp), int(ArenaPlayer.MAX_HP)])
 	lines.append("%02d:%02d   kills %d   enemies %d   FPS %d" % [floori(elapsed / 60.0), int(elapsed) % 60, kills, enemies.alive_count, Engine.get_frames_per_second()])
 	lines.append("FX  spells %d/%d | vfx %d/%d | popups %d/%d" % [runtime.active_count, SpellRuntime.MAX_OBJECTS,
 		vfx.active_sprites, VfxPool.MAX_SPRITES, popups.active_count, DamagePopups.MAX_POPUPS])
 	lines.append("XP %d/%d   forged %d   shards %d" % [xp, xp_next, forge_count, shards])
 	if player.god:
-		lines.append("GOD MODE (no damage, infinite mana)")
+		lines.append("GOD MODE (no damage)")
 	if debug_hud:
 		_debug_lines(lines)
 	lines.append("LOADOUT [%s]   %s" % [_loadouts[loadout_index]["name"], DisplayMode.mode_name(mode)])
 	for i in range(runtime.slots.size()):
 		var s := runtime.slots[i]
 		var sp := s.spell
-		lines.append(" %d %s %s  dmg %sx%d  mana %s%s" % [i + 1, "*" if s.enabled else "-", _spell_name(sp),
-			str(sp["damage_per_hit"]), int(sp["proj_count"]) * int(sp["cast_count"]), str(sp["mana_cost"]),
+		lines.append(" %d %s %s  dmg %sx%d  cd %ss%s" % [i + 1, "*" if s.enabled else "-", _spell_name(sp),
+			str(sp["damage_per_hit"]), int(sp["proj_count"]) * int(sp["cast_count"]), CardDeck._sec(sp["cooldown"]),
 			_risk_text(sp["risk_tags"])])
 	_hud_label.text = "\n".join(lines)
 	for i in range(mini(_slot_icons.size(), runtime.slots.size())):
@@ -959,7 +957,7 @@ func enter_lab() -> void:
 	player.position = arena_rect.get_center()
 	player.locked = true
 	player.autopilot = false
-	set_god(true) # 무한 마나: 조합만 시험
+	set_god(true) # 무적: 조합만 시험
 	_spawn_lab_dummy()
 	_apply_mode_ui() # 패널 열기 → recipe_changed로 첫 레시피 장착
 

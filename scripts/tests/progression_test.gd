@@ -170,8 +170,8 @@ func _case_card_merge_rules() -> void:
 	r = CardDeck.compose(r["recipe"], [on_kill])
 	_expect(r["valid"] and (r["tags"] as Array).has("NESTED"), "두 번째 트리거 → 하위 안 중첩 (NESTED)")
 	r = CardDeck.compose(SpellPresets.recipe([E.FIRE], F.ARROW, ["split"]), [split, echo])
-	_expect((r["tags"] as Array).has("OVERLOAD_RISK") and (r["tags"] as Array).has("MANA_HEAVY"),
-		"분열+메아리 과적 → OVERLOAD_RISK / MANA_HEAVY 경고 (%s)" % r["name"])
+	_expect((r["tags"] as Array).has("OVERLOAD_RISK") and (r["tags"] as Array).has("SLOW_CAST"),
+		"분열+메아리 과적 → OVERLOAD_RISK / SLOW_CAST 경고 (%s)" % r["name"])
 	_expect(not CardDeck.compose(fire_arrow, [split, echo, power, ice])["valid"], "4장은 무효 (최대 3장)")
 
 # ---------------------------------------------------------------- 레벨업 → 작업대 흐름
@@ -468,7 +468,7 @@ func _case_overload() -> void:
 	_expect(rt.meltdown and maxed[0] and rt.overload_gauge >= 100.0, "게이지 상한 도달 → 신호 + 경량 모드 (%.1f초)" % (t / 60.0))
 	_expect(arena.vfx.lite and arena.popups.lite and HitStop.suppressed, "경량 모드: 파편/작은 숫자/히트스톱 생략")
 	if not SpellRuntime.SHOW_OVERLOAD:
-		_expect(not SpellForgeUI._tags_bbcode(["OVERLOAD_RISK", "MANA_HEAVY"]).contains("과부하"), "합성 화면에 과부하 위험 표시 없음")
+		_expect(not SpellForgeUI._tags_bbcode(["OVERLOAD_RISK", "SLOW_CAST"]).contains("과부하"), "합성 화면에 과부하 위험 표시 없음")
 		_expect(arena._risk_text(["OVERLOAD_RISK"]) == "" and arena._risk_text(["OVERLOAD_RISK", "SELF_HP_COST"]) == "  !SELF_HP_COST",
 			"주문 목록에 과부하 위험 표시 없음 (다른 경고는 유지)")
 	var dropped := arena.popups.dropped_small

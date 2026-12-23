@@ -87,7 +87,6 @@ class Slot:
 	var recipe: Dictionary
 	var spell: Dictionary
 	var cd := 0.0
-	var saved := 0.0 # 마나를 기다리는 동안 이 슬롯 몫으로 모아 둔 마나 (다른 슬롯이 쓰지 못한다)
 	var enabled := true
 
 var player: ArenaPlayer
@@ -105,7 +104,6 @@ var spawned_last_second := 0  # 최근 1초(0.1초 버킷 10개 이동창) 투�
 var meltdown := false          # 게이지 상한: 장식 효과·작은 숫자를 줄이는 경량 모드
 var meltdown_count := 0
 var peak_per_second := 0
-var waiting_for_mana := false
 var dropped_echoes := 0
 var last_us := 0 # 지난 물리 프레임 처리 시간 (디버그 HUD/테스트용)
 # 테스트/디버그용 누적 카운터: 시전, 메아리, 트리거 이벤트별, 원소 반응별
@@ -241,32 +239,12 @@ func _physics_step(delta: float) -> void:
 		_update_objects(delta)
 		return
 
-	waiting_for_mana = false
-	# 마나 나누기: 기다리는 슬롯마다 회복량을 똑같이 나눠 모은다. 싼 주문은 자기 몫으로 계속 쏘고,
-	# 비싼 주문은 자기 몫을 모아 언젠가는 반드시 나간다.
-	var share := ArenaPlayer.MANA_REGEN * delta / maxi(1, slots.size())
-	var saved_all := 0.0
-	for s in slots:
-		if not s.enabled:
-			s.saved = 0.0
-		saved_all += s.saved
 	for i in range(slots.size()):
 		var s := slots[i]
 		s.cd = maxf(0.0, s.cd - delta)
 		if not s.enabled or s.cd > 0.0:
 			continue
-		var cost := cast_cost(s.spell)
-		var others := saved_all - s.saved
-		var keep := 0.0 if s.saved >= cost else others # 자기 몫을 다 모았으면 남의 몫과 상관없이 쏜다
-		if not player.can_pay(cost + keep, (s.spell["risk_tags"] as Array).has("SELF_HP_COST")):
-			waiting_for_mana = true
-			var before := s.saved
-			s.saved = minf(cost, s.saved + share)
-			saved_all += s.saved - before
-			continue
-		if _try_cast_slot(s, cost, keep):
-			saved_all = others
-			s.saved = 0.0
+		if _try_cast_slot(s):
 			s.cd = float(s.spell["cooldown"])
 			cast_fired.emit(i)
 
@@ -288,21 +266,15 @@ func _physics_step(delta: float) -> void:
 
 	_update_objects(delta)
 
-# 실제로 내는 마나. 비용이 최대 마나보다 큰 주문은 마나가 가득 찼을 때 전부 써서 시전한다 (영영 못 쏘는 일이 없게).
-static func cast_cost(spell: Dictionary) -> float:
-	return minf(float(spell["mana_cost"]), ArenaPlayer.MAX_MANA)
-
-func _try_cast_slot(s: Slot, cost: float, keep: float) -> bool:
+func _try_cast_slot(s: Slot) -> bool:
 	var spell := s.spell
 	var risk: Array = spell["risk_tags"]
-	var blood := risk.has("SELF_HP_COST")
 	var tgt := enemies.nearest(player.global_position, TARGET_RANGE)
 	if tgt == null:
 		return false
 	var origin := player.cast_origin() # 지팡이 보주에서 발사
-	player.spend(cost, blood, keep)
 	if risk.has("SELF_HP_COST"):
-		player.hp = maxf(1.0, player.hp - 1.0) # 피의 계약 대가
+		player.pay_blood(maxf(1.0, float(spell["cooldown"]))) # 피의 계약 대가: 쿨다운 1초당 체력 1 (최소 1)
 	cast_spell(spell, origin, (tgt.pos - origin).normalized(), 0, true)
 	return true
 

@@ -2,7 +2,7 @@
 # 레벨업 '미니 조합 작업대'. 전투가 멈춘 동안(PROCESS_MODE_ALWAYS) 열린다.
 #
 #   [대상 슬롯 줄]  기존 주문 1~4 / +NEW (빈 슬롯에 새 주문 제작)
-#   [미리보기]      현재 → 합성 결과 텍스처, 자동 이름, 피해/횟수/마나, 반응·위험 태그 (카드를 올릴 때마다 즉시 재계산)
+#   [미리보기]      현재 → 합성 결과 텍스처, 자동 이름, 피해/횟수/시전 간격, 반응·위험 태그 (카드를 올릴 때마다 즉시 재계산)
 #   [재료 트레이]   카드 3~5장. 탭/클릭으로 올리기·내리기, 최대 3장 (PICKED X / 3)
 #   [조각 ◆N] [분해] [다시 뽑기 ◆2]   고른 카드를 조각으로 분해 / 조각으로 트레이 다시 뽑기
 #   [비우기] [건너뛰기] [합성 확정]   합성 확정은 유효한 조합(1~3장)일 때만 활성. 건너뛰기 = 조각 +1
@@ -23,7 +23,7 @@ const TYPE_COLORS := {
 	"form": Color("c77dff"), "element": Color("5ce1e6"), "modifier": Color("80ed99"), "trigger": Color("ff6b6b"),
 }
 const TYPE_LABELS := {"form": "형태", "element": "원소", "modifier": "변형자", "trigger": "트리거"}
-const RISK_TAGS := ["OVERLOAD_RISK", "SELF_HP_COST", "SELF_HIT_RISK", "MANA_HEAVY", "TRIGGER_DEPTH_LIMIT", "DEAD_MODS", "RANK_RESET"]
+const RISK_TAGS := ["OVERLOAD_RISK", "SELF_HP_COST", "SELF_HIT_RISK", "SLOW_CAST", "TRIGGER_DEPTH_LIMIT", "DEAD_MODS", "RANK_RESET"]
 const GOOD_TAGS := ["STAR_UP", "EVOLVED"]
 const GOLD := Color(1.0, 0.85, 0.3)
 

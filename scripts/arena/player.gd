@@ -1,5 +1,5 @@
 # player.gd
-# 주인공 마법사. 이동 + 체력/마나 + 스프라이트 시트 그리기만 담당하고, 시전은 SpellRuntime이 한다.
+# 주인공 마법사. 이동 + 체력 + 스프라이트 시트 그리기만 담당하고, 시전은 SpellRuntime이 한다.
 # 그리기: 시트 한 장(assets/sprites/player_wizard.png)에서 칸 하나를 draw_texture_rect_region으로 그린다.
 #   노드 추가 없음. 칸·뒤집기·색이 바뀔 때만 queue_redraw() (대기 160~320ms, 이동 90ms마다 1회).
 #   사양: doc/context/주인공-스프라이트-사양.md
@@ -10,8 +10,6 @@ signal died
 
 const SPEED := 110.0
 const MAX_HP := 100.0
-const MAX_MANA := 300.0
-const MANA_REGEN := 110.0
 const IFRAME := 0.5
 
 # ---- 스프라이트 시트 (칸 32×27, 1줄 대기 10칸 / 2줄 이동 12칸)
@@ -32,11 +30,10 @@ const TINT_DEAD := Color(0.55, 0.55, 0.6, 1)
 
 var radius := 7.0 # 몸통 폭 약 14px
 var hp := MAX_HP
-var mana := MAX_MANA
 var facing := Vector2.RIGHT
 var arena_rect := Rect2(0, 0, 960, 640)
 var dead := false
-var god := false # 테스트용: 피해 무시 + 무한 마나
+var god := false # 테스트용: 피해 무시
 var autopilot := false # 테스트용: 적을 피해 자동 이동
 var locked := false    # 마법 실험실: 제자리에 서 있는다
 var enemies: EnemyManager
@@ -61,7 +58,6 @@ func _process(delta: float) -> void:
 	if dead:
 		return
 	delta *= HitStop.scale
-	mana = MAX_MANA if god else minf(MAX_MANA, mana + MANA_REGEN * delta)
 	_iframe = maxf(0.0, _iframe - delta)
 	_hurt_flash = maxf(0.0, _hurt_flash - delta)
 
@@ -142,26 +138,10 @@ func heal(amount: float) -> void:
 	if not dead:
 		hp = minf(MAX_HP, hp + amount)
 
-func can_pay(mana_cost: float, allow_blood: bool) -> bool:
-	if god:
-		return true
-	return mana >= mana_cost or (allow_blood and hp > 10.0)
-
-# keep = 다른 주문 몫으로 남겨 둘 마나 (체력으로 내는 주문이 남의 몫까지 쓰지 않게)
-func spend(mana_cost: float, allow_blood: bool, keep := 0.0) -> bool:
-	if god:
-		return true
-	if mana >= mana_cost + keep:
-		mana -= mana_cost
-		return true
-	if allow_blood and hp > 10.0:
-		# 피의 계약: 모자란 마나를 체력으로 대신 낸다 (마나 10당 체력 1)
-		var paid := clampf(mana - keep, 0.0, mana_cost)
-		var lack := mana_cost - paid
-		mana -= paid
-		hp -= lack * 0.1
-		return true
-	return false
+# 피의 계약: 체력으로 대가를 낸다. 이것 때문에 죽지는 않는다.
+func pay_blood(amount: float) -> void:
+	if not god:
+		hp = maxf(1.0, hp - amount)
 
 func _draw() -> void:
 	if _cell.x < 0:

@@ -9,20 +9,20 @@ const F := SpellCompiler.Form
 const K := SpellCompiler.ModKind
 
 const MODS := {
-	"split":      {"kind": K.COUNT, "mult_proj": 3.0, "mana": 3.0},  # 분열 ×3
-	"echo":       {"kind": K.COUNT, "mult_cast": 2.0, "mana": 3.0},  # 메아리: 0.4초 뒤 재시전
-	"power":      {"kind": K.STAT, "add_damage_pct": 0.4, "mana": 3.0},
-	"enlarge":    {"kind": K.STAT, "add_size_pct": 0.4, "mana": 3.0},
-	"haste":      {"kind": K.STAT, "add_speed_pct": 0.4, "mana": 3.0},
-	"extend":     {"kind": K.STAT, "add_duration_pct": 0.4, "mana": 3.0},
-	"pierce":     {"kind": K.PATH, "add_pierce": 1, "mana": 3.0},
-	"bounce":     {"kind": K.PATH, "add_bounce": 1, "mana": 3.0},
-	"homing":     {"kind": K.PATH, "add_homing": 1.0, "mana": 3.0},
-	"on_hit":     {"kind": K.TRIGGER, "mana": 3.0},
-	"on_kill":    {"kind": K.TRIGGER, "mana": 3.0},
-	"on_expire":  {"kind": K.TRIGGER, "mana": 3.0},
-	"periodic":   {"kind": K.TRIGGER, "mana": 3.0},
-	"blood_pact": {"kind": K.COST, "mana": 3.0},
+	"split":      {"kind": K.COUNT, "mult_proj": 3.0, "weight": 3.0},  # 분열 ×3
+	"echo":       {"kind": K.COUNT, "mult_cast": 2.0, "weight": 3.0},  # 메아리: 0.4초 뒤 재시전
+	"power":      {"kind": K.STAT, "add_damage_pct": 0.4, "weight": 3.0},
+	"enlarge":    {"kind": K.STAT, "add_size_pct": 0.4, "weight": 3.0},
+	"haste":      {"kind": K.STAT, "add_speed_pct": 0.4, "weight": 3.0},
+	"extend":     {"kind": K.STAT, "add_duration_pct": 0.4, "weight": 3.0},
+	"pierce":     {"kind": K.PATH, "add_pierce": 1, "weight": 3.0},
+	"bounce":     {"kind": K.PATH, "add_bounce": 1, "weight": 3.0},
+	"homing":     {"kind": K.PATH, "add_homing": 1.0, "weight": 3.0},
+	"on_hit":     {"kind": K.TRIGGER, "weight": 3.0},
+	"on_kill":    {"kind": K.TRIGGER, "weight": 3.0},
+	"on_expire":  {"kind": K.TRIGGER, "weight": 3.0},
+	"periodic":   {"kind": K.TRIGGER, "weight": 3.0},
+	"blood_pact": {"kind": K.COST, "weight": 3.0},
 }
 
 static func mod(id: String, sub_recipe: Dictionary = {}) -> Dictionary:
@@ -77,7 +77,7 @@ static func loadouts() -> Array:
 			],
 		},
 		{
-			# 가드레일 시험용: 마나가 모자라 거의 안 나가므로 G(GOD, 무한 마나)와 함께 쓴다
+			# 가드레일 시험용: 투사체·이펙트 상한과 경량 모드를 일부러 넘긴다
 			"name": "Stress Test",
 			"slots": [
 				# 27발 관통 + 적중마다 [번개 화살 3발] → 풀 상한/트리거 상한을 바로 친다

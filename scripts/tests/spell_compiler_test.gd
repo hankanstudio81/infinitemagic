@@ -16,16 +16,16 @@ func _ready() -> void:
 		"elements": [E.ICE, E.LIGHTNING],
 		"form": F.ORB,
 		"modifiers": [
-			{"id": "split", "kind": K.COUNT, "mult_proj": 3.0, "mana": 3.0},
-			{"id": "echo", "kind": K.COUNT, "mult_cast": 2.0, "mana": 3.0},
-			{"id": "power", "kind": K.STAT, "add_damage_pct": 0.4, "mana": 3.0},
+			{"id": "split", "kind": K.COUNT, "mult_proj": 3.0, "weight": 3.0},
+			{"id": "echo", "kind": K.COUNT, "mult_cast": 2.0, "weight": 3.0},
+			{"id": "power", "kind": K.STAT, "add_damage_pct": 0.4, "weight": 3.0},
 			{
-				"id": "on_hit", "kind": K.TRIGGER, "mana": 3.0,
+				"id": "on_hit", "kind": K.TRIGGER, "weight": 3.0,
 				"sub_recipe": {
 					"elements": [E.LIGHTNING],
 					"form": F.ARROW,
 					"modifiers": [
-						{"id": "split", "kind": K.COUNT, "mult_proj": 3.0, "mana": 3.0}
+						{"id": "split", "kind": K.COUNT, "mult_proj": 3.0, "weight": 3.0}
 					]
 				}
 			}
@@ -66,7 +66,8 @@ func _check_main_recipe(c: Dictionary) -> void:
 	_expect(c["proj_count"] == 3 and c["cast_count"] == 2, "분열 ×3, 메아리 ×2")
 	_expect(is_equal_approx(c["total_burst_damage"], 252.0), "총 버스트 42 × 6 = 252")
 	# (15 + 3×4) × (3×2) = 162
-	_expect(is_equal_approx(c["mana_cost"], 162.0), "마나 (15+12)×6 = 162")
+	_expect(is_equal_approx(c["cast_weight"], 162.0), "시전 무게 (15+12)×6 = 162")
+	_expect(is_equal_approx(c["cooldown"], 2.7), "쿨다운 162/60 = 2.7초 (기본 1.2초보다 길어짐)")
 	_expect(c["reaction"] == "SHATTER", "얼음+번개 = 파쇄")
 	_expect(c["triggered_spells"].size() == 1 and c["triggered_spells"][0]["trigger_event"] == "hit", "적중 시 트리거 1개")
 	# 6 × (1 + 3) = 24 ≥ 18 → 트리거 연쇄까지 포함한 과부하 경고
@@ -94,7 +95,7 @@ func _check_stacking() -> void:
 
 	var bad_count := {"id": "zero", "kind": K.COUNT, "mult_proj": 0.0}
 	c = SpellCompiler.compile({"elements": [E.FIRE], "form": F.ARROW, "modifiers": [bad_count]})
-	_expect(c["proj_count"] == 1 and c["mana_cost"] > 0.0, "배수 0인 횟수 변형자는 1로 취급")
+	_expect(c["proj_count"] == 1 and c["cast_weight"] > 0.0, "배수 0인 횟수 변형자는 1로 취급")
 
 func _check_trigger_rules() -> void:
 	# 트리거 오른쪽 슬롯은 하위 주문 소속: 부모 투사체 수/비용에 영향 없음
@@ -106,7 +107,8 @@ func _check_trigger_rules() -> void:
 		]
 	})
 	_expect(c["proj_count"] == 1, "트리거 오른쪽 분열은 부모에 적용 안 됨")
-	_expect(is_equal_approx(c["mana_cost"], 18.0), "부모 마나 = 15 + 트리거 슬롯 3")
+	_expect(is_equal_approx(c["cast_weight"], 18.0), "부모 시전 무게 = 15 + 트리거 슬롯 3")
+	_expect(is_equal_approx(c["cooldown"], 1.2), "가벼운 주문은 형태 기본 쿨다운 그대로")
 	var sub: Dictionary = c["triggered_spells"][0]
 	_expect(sub["proj_count"] == 3 and sub["form"] == F.ORB and sub["trigger_event"] == "kill",
 		"sub_recipe 없으면 부모 원소/형태 + 오른쪽 변형자로 하위 주문 생성")
@@ -161,7 +163,7 @@ func _check_bad_input() -> void:
 	var c := SpellCompiler.compile({})
 	_expect(c["form"] == F.ARROW and c["elements"] == [E.SHADOW], "빈 레시피 → 그림자 화살")
 	c = SpellCompiler.compile({"elements": [], "form": 99, "modifiers": ["junk", 3]})
-	_expect(c["form"] == F.ARROW and c["elements"] == [E.SHADOW] and is_equal_approx(c["mana_cost"], 5.0),
+	_expect(c["form"] == F.ARROW and c["elements"] == [E.SHADOW] and is_equal_approx(c["cast_weight"], 5.0),
 		"잘못된 형태/빈 원소/비정상 변형자 무시")
 	var src := [E.FIRE]
 	c = SpellCompiler.compile({"elements": src, "form": F.ARROW})

@@ -270,7 +270,7 @@ func _case_area_thin() -> void:
 	_expect(_shown_zones() == 1, "남은 장판이 이어받아 그려짐 (%d)" % _shown_zones())
 
 func _case_zone_cast() -> void:
-	print("\n[장판이 화면 안에 깔리고, 마나를 뺏기지 않음]")
+	print("\n[장판이 화면 안에 깔림]")
 	await _reset()
 	_dummy(Vector2(0, 220))
 	await _frames(2)
@@ -282,65 +282,37 @@ func _case_zone_cast() -> void:
 			d = o.pos.distance_to(arena.player.cast_origin())
 	_expect(d > 0.0 and d <= SpellRuntime.ZONE_CAST_RANGE + 1.0, "적이 220 떨어져도 장판은 화면 안 (거리 %.0f)" % d)
 
-	# 앞의 싼 주문들이 마나를 계속 써도 뒤 슬롯의 비싼 장판이 나온다
-	await _reset()
-	_dummy(Vector2(40, 0), 100000.0)
-	var had_god: bool = arena.player.god
-	arena.player.god = false
-	var hog := SpellPresets.recipe([E.SHADOW], F.ARROW, ["split", "split", "pierce"])
-	rt.set_loadout([hog, hog, zone])
-	for i in range(2):
-		rt.slots[i].spell["mana_cost"] = 30.0
-		rt.slots[i].spell["cooldown"] = 0.2
-	rt.slots[2].spell["mana_cost"] = 84.0
-	arena.player.mana = 0.0
-	var zones := 0
-	var last := -1
-	for i in range(int(6.0 * Engine.physics_ticks_per_second)):
-		await get_tree().physics_frame
-		arena.player.hp = ArenaPlayer.MAX_HP
-		for o in rt._objs:
-			if o.active and o.kind == SpellRuntime.Kind.ZONE and o.order > last:
-				last = o.order
-				zones += 1
-	arena.player.god = had_god
-	rt.set_loadout([])
-	_expect(zones >= 1, "싼 주문이 마나를 계속 써도 비싼 장판이 6초 안에 나옴 (%d번)" % zones)
-
-# 어떤 비용 조합이어도 여섯 형태 모두 언젠가는 나가고, 싼 주문은 비싼 주문을 기다리느라 멈추지 않는다
+# 카드를 아무리 붙여도 모든 슬롯이 자기 쿨다운대로 나가고, 다른 슬롯 때문에 밀리지 않는다
 func _case_no_dead_slot() -> void:
-	print("\n[마나가 모자라도 죽는 슬롯 없음]")
-	var had_god: bool = arena.player.god
+	print("\n[슬롯마다 자기 쿨다운대로 시전]")
 	var shots := [0, 0, 0, 0]
-	var gap := [0.0, 0.0, 0.0, 0.0]
-	var worst := [0.0, 0.0, 0.0, 0.0]
-	var on_cast := func(i: int) -> void:
-		shots[i] += 1
-		gap[i] = 0.0
+	var on_cast := func(i: int) -> void: shots[i] += 1
 	rt.cast_fired.connect(on_cast)
+	var heavy := ["split", "split", "split", "echo"]
 	for forms: Array in [[F.ARROW, F.ORB, F.WAVE, F.ARROW], [F.ZONE, F.SUMMON, F.AURA, F.ARROW]]:
 		await _reset()
-		arena.player.god = false
 		_dummy(Vector2(60, 0), 1000000.0)
-		rt.set_loadout(forms.map(func(f: int) -> Dictionary: return SpellPresets.recipe([E.SHADOW], f)))
+		rt.set_loadout([SpellPresets.recipe([E.SHADOW], forms[0], heavy), SpellPresets.recipe([E.SHADOW], forms[1], heavy),
+			SpellPresets.recipe([E.SHADOW], forms[2], heavy), SpellPresets.recipe([E.SHADOW], forms[3])])
+		shots.fill(0)
+		await _seconds(10.5)
+		var ok := true
 		for i in range(4):
-			rt.slots[i].spell["mana_cost"] = 8.0 if i == 3 else 675.0
-			rt.slots[i].spell["cooldown"] = 0.3
-			shots[i] = 0
-			gap[i] = 0.0
-			worst[i] = 0.0
-		arena.player.mana = 0.0
-		for k in range(int(20.0 * Engine.physics_ticks_per_second)):
-			await get_tree().physics_frame
-			arena.player.hp = ArenaPlayer.MAX_HP
-			for i in range(4):
-				gap[i] += 1.0 / Engine.physics_ticks_per_second
-				worst[i] = maxf(worst[i], gap[i])
-		_expect(shots.min() >= 1, "비용 675 주문 셋도 20초 안에 모두 시전 %s" % [shots])
-		_expect(worst[3] < 1.0, "그동안 비용 8 화살은 1초 넘게 멈추지 않음 (최장 %.2f초)" % worst[3])
+			var cd := float(rt.slots[i].spell["cooldown"])
+			ok = ok and cd <= 8.0 and shots[i] >= int(9.5 / (cd + 0.05)) # 히트스톱으로 조금 늦어질 수 있다
+		_expect(ok, "무거운 주문 셋 + 화살, 10초 시전 수 %s" % [shots])
 	rt.cast_fired.disconnect(on_cast)
-	arena.player.god = had_god
 	rt.set_loadout([])
+	# 피의 계약: 마나 대신 체력으로 대가를 내고, 그것만으로 죽지는 않는다
+	var had_god: bool = arena.player.god
+	arena.player.god = false
+	arena.player.hp = 3.0
+	arena.player.pay_blood(1.0)
+	var after_one: float = arena.player.hp
+	arena.player.pay_blood(50.0)
+	_expect(is_equal_approx(after_one, 2.0) and is_equal_approx(arena.player.hp, 1.0) and not arena.player.dead, "피의 계약은 체력을 깎되 1은 남긴다")
+	arena.player.hp = ArenaPlayer.MAX_HP
+	arena.player.god = had_god
 
 func _case_feedback() -> void:
 	print("\n[타격 피드백: 팝업/이펙트/처치]")

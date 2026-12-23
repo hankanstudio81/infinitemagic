@@ -3,7 +3,7 @@
 #
 #   1) 재료 카드 뽑기: 원소 / 형태 / 변형자 / 트리거 카드 3~5장 (보유 주문과의 시너지 가중치)
 #   2) 합성(compose): 대상(기존 슬롯 또는 새 슬롯) + 고른 카드 1~3장 → 새 레시피
-#   3) 미리보기: SpellCompiler로 즉시 재계산 → 자동 이름, 피해/횟수, 마나, 반응, 위험 태그
+#   3) 미리보기: SpellCompiler로 즉시 재계산 → 자동 이름, 피해/횟수, 시전 간격, 반응, 위험 태그
 #
 # 합성 규칙 (SpellCompiler 규칙 그대로 사용)
 #   새 슬롯   : 형태 카드 정확히 1장 + 원소 카드 1~2장 필수, 나머지는 변형자/트리거
@@ -24,6 +24,7 @@ const MAX_SLOTS := 4
 const MAX_PICKS := 3     # 레벨업당 합성에 쓸 수 있는 카드 수 (1~3장 자유)
 const MAX_MODS := 8      # 한 주문(하위 포함)의 변형자 수 상한: 조합·텍스처 키 폭주 방지
 const MAX_TRIGGERS := 2
+const SLOW_CAST_SEC := 2.0 # 시전 간격이 이보다 길면 합성 화면에 '느린 시전' 경고
 
 # 게임 내 표시 문구 (한글). 웹에서도 보이도록 UiFont가 한글 폰트를 잡아 준다.
 const ELEMENT_NAMES := ["화염", "얼음", "번개", "대지", "바람", "그림자"]
@@ -35,7 +36,7 @@ const REACTION_NAMES := {"STEAM": "증기", "SHATTER": "파쇄", "FIRESTORM": "�
 const FORM_NOUN := ["화살", "구체", "파동", "장판", "정령", "오라"]
 const TRIGGER_SUFFIX := {"on_hit": "· 파편", "on_kill": "· 연쇄", "on_expire": "· 잔향", "periodic": "· 맥동"}
 const TAG_NAMES := {"OVERLOAD_RISK": "과부하 위험", "SELF_HP_COST": "체력 소모", "SELF_HIT_RISK": "자해 위험",
-	"MANA_HEAVY": "마나 부족", "DEAD_MODS": "효과 없는 변형자",
+	"SLOW_CAST": "느린 시전", "DEAD_MODS": "효과 없는 변형자",
 	"STAR_UP": "숙련 상승", "EVOLVED": "진화!", "RANK_RESET": "숙련 초기화", "TRIGGER_DEPTH_LIMIT": "트리거 깊이 제한", "NESTED": "중첩 트리거"}
 
 const ELEMENT_DESC := ["화상 지속 피해", "둔화, 3번 맞으면 빙결", "치명타, 옆 적에 연쇄", "넉백", "강하게 밀쳐냄", "저주, 처치 시 흡혈"]
@@ -388,8 +389,8 @@ static func trigger_label(id: String) -> String:
 		return "진화·처치 시"
 	return TRIGGER_INFO.get(id, ["?"])[0]
 
-static func mana_per_sec(sp: Dictionary) -> float:
-	return float(sp["mana_cost"]) / maxf(0.05, float(sp["cooldown"]))
+static func damage_per_sec(sp: Dictionary) -> float:
+	return float(sp["total_burst_damage"]) / maxf(0.05, float(sp["cooldown"]))
 
 static func preview_lines(before: Dictionary, after: Dictionary) -> Array[String]:
 	var lines: Array[String] = []
@@ -405,11 +406,14 @@ static func preview_lines(before: Dictionary, after: Dictionary) -> Array[String
 		lines.append(EVOLVE_DESC[a_evo] % ([] if a_evo < 2 else [spell_name(after["triggered_spells"][-1])]))
 	if before.is_empty():
 		lines.append("피해 %s x%d타" % [_num(after["damage_per_hit"]), a_hits])
-		lines.append("마나 %s (초당 %s)" % [_num(after["mana_cost"]), _num(snappedf(mana_per_sec(after), 1.0))])
+		lines.append("%s초마다 시전" % _sec(after["cooldown"]))
 	else:
 		var b_hits := int(before["proj_count"]) * int(before["cast_count"])
 		lines.append("피해 %s > %s   타수 x%d > x%d" % [_num(before["damage_per_hit"]), _num(after["damage_per_hit"]), b_hits, a_hits])
-		lines.append("마나 %s > %s (초당 %s)" % [_num(before["mana_cost"]), _num(after["mana_cost"]), _num(snappedf(mana_per_sec(after), 1.0))])
+		if after["cooldown"] != before["cooldown"]:
+			lines.append("%s초마다 > %s초마다 시전" % [_sec(before["cooldown"]), _sec(after["cooldown"])])
+		else:
+			lines.append("%s초마다 시전" % _sec(after["cooldown"]))
 		if after["radius"] != before["radius"]:
 			lines.append("크기 %s > %s" % [_num(before["radius"]), _num(after["radius"])])
 		if after["speed"] != before["speed"] and float(after["speed"]) > 0.0:
@@ -420,7 +424,10 @@ static func preview_lines(before: Dictionary, after: Dictionary) -> Array[String
 		lines.append("관통 %d  튕김 %d%s" % [after["pierce"], after["bounce"], "  유도" if float(after["homing"]) > 0.0 else ""])
 	for s in after["triggered_spells"]:
 		lines.append("%s > %s x%d" % [trigger_label(str(s["trigger_id"])), spell_name(s), int(s["proj_count"]) * int(s["cast_count"])])
-	lines.append("시전당 효과 %s  총 피해 %s" % [_num(after["effects_per_cast"]), _num(after["total_burst_damage"])])
+	var dps := _num(snappedf(damage_per_sec(after), 1.0))
+	if not before.is_empty():
+		dps = "%s > %s" % [_num(snappedf(damage_per_sec(before), 1.0)), dps]
+	lines.append("시전당 효과 %s  초당 피해 %s" % [_num(after["effects_per_cast"]), dps])
 	return lines
 
 static func preview_tags(before: Dictionary, after: Dictionary, recipe: Dictionary) -> Array[String]:
@@ -432,8 +439,9 @@ static func preview_tags(before: Dictionary, after: Dictionary, recipe: Dictiona
 		tags.append(str(t))
 	if count_triggers(recipe["modifiers"]) > 1:
 		tags.append("NESTED")
-	if mana_per_sec(after) > ArenaPlayer.MANA_REGEN:
-		tags.append("MANA_HEAVY")
+	# 카드가 많이 붙어 형태 기본보다 눈에 띄게 느려진 주문
+	if float(after["cooldown"]) >= maxf(SLOW_CAST_SEC, float(SpellCompiler.FORM_BASE[int(after["form"])]["cooldown"]) * 1.5):
+		tags.append("SLOW_CAST")
 	if not before.is_empty():
 		if int(after.get("evolution", 0)) > int(before.get("evolution", 0)):
 			tags.append("EVOLVED")
@@ -451,6 +459,9 @@ static func preview_tags(before: Dictionary, after: Dictionary, recipe: Dictiona
 
 static func _star_short(star: int) -> String:
 	return "★%d" % star
+
+static func _sec(v) -> String:
+	return "%.1f" % float(v)
 
 static func _num(v) -> String:
 	var f := float(v)

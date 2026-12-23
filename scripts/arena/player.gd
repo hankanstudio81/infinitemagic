@@ -147,16 +147,18 @@ func can_pay(mana_cost: float, allow_blood: bool) -> bool:
 		return true
 	return mana >= mana_cost or (allow_blood and hp > 10.0)
 
-func spend(mana_cost: float, allow_blood: bool) -> bool:
+# keep = 다른 주문 몫으로 남겨 둘 마나 (체력으로 내는 주문이 남의 몫까지 쓰지 않게)
+func spend(mana_cost: float, allow_blood: bool, keep := 0.0) -> bool:
 	if god:
 		return true
-	if mana >= mana_cost:
+	if mana >= mana_cost + keep:
 		mana -= mana_cost
 		return true
 	if allow_blood and hp > 10.0:
 		# 피의 계약: 모자란 마나를 체력으로 대신 낸다 (마나 10당 체력 1)
-		var lack := mana_cost - mana
-		mana = 0.0
+		var paid := clampf(mana - keep, 0.0, mana_cost)
+		var lack := mana_cost - paid
+		mana -= paid
 		hp -= lack * 0.1
 		return true
 	return false

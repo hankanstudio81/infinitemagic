@@ -19,8 +19,6 @@ const ECHO_DELAY := 0.4
 const TARGET_RANGE := 240.0
 # 장판 중심의 최대 거리. 적이 더 멀면 그쪽 길목에 깐다 (세로 화면 반폭 180, 가로 화면 반높이 135 안쪽)
 const ZONE_CAST_RANGE := 110.0
-# 마나를 이만큼(초) 기다린 슬롯이 있으면 그 몫을 남겨 둔다: 앞 슬롯이 마나를 독차지하지 않게
-const MANA_WAIT_RESERVE := 0.5
 const TICK := 0.5           # 장판/오라 피해 주기 (표의 피해는 초당)
 const ORBIT_RADIUS := 34.0
 const ORBIT_TICK := 0.4     # 정령이 같은 적을 다시 때리는 간격
@@ -87,7 +85,7 @@ class Slot:
 	var recipe: Dictionary
 	var spell: Dictionary
 	var cd := 0.0
-	var mana_wait := 0.0 # 쿨다운은 끝났는데 마나가 없어 기다린 시간
+	var saved := 0.0 # 마나를 기다리는 동안 이 슬롯 몫으로 모아 둔 마나 (다른 슬롯이 쓰지 못한다)
 	var enabled := true
 
 var player: ArenaPlayer
@@ -242,19 +240,31 @@ func _physics_step(delta: float) -> void:
 		return
 
 	waiting_for_mana = false
-	var reserved := _longest_waiting()
+	# 마나 나누기: 기다리는 슬롯마다 회복량을 똑같이 나눠 모은다. 싼 주문은 자기 몫으로 계속 쏘고,
+	# 비싼 주문은 자기 몫을 모아 언젠가는 반드시 나간다.
+	var share := ArenaPlayer.MANA_REGEN * delta / maxi(1, slots.size())
+	var saved_all := 0.0
+	for s in slots:
+		if not s.enabled:
+			s.saved = 0.0
+		saved_all += s.saved
 	for i in range(slots.size()):
 		var s := slots[i]
 		s.cd = maxf(0.0, s.cd - delta)
 		if not s.enabled or s.cd > 0.0:
 			continue
-		var keep := float(reserved.spell["mana_cost"]) if reserved and s != reserved else 0.0
-		if not player.can_pay(float(s.spell["mana_cost"]) + keep, keep == 0.0 and (s.spell["risk_tags"] as Array).has("SELF_HP_COST")):
+		var cost := cast_cost(s.spell)
+		var others := saved_all - s.saved
+		var keep := 0.0 if s.saved >= cost else others # 자기 몫을 다 모았으면 남의 몫과 상관없이 쏜다
+		if not player.can_pay(cost + keep, (s.spell["risk_tags"] as Array).has("SELF_HP_COST")):
 			waiting_for_mana = true
-			s.mana_wait += delta
+			var before := s.saved
+			s.saved = minf(cost, s.saved + share)
+			saved_all += s.saved - before
 			continue
-		if _try_cast_slot(s):
-			s.mana_wait = 0.0
+		if _try_cast_slot(s, cost, keep):
+			saved_all = others
+			s.saved = 0.0
 			s.cd = float(s.spell["cooldown"])
 			cast_fired.emit(i)
 
@@ -276,26 +286,19 @@ func _physics_step(delta: float) -> void:
 
 	_update_objects(delta)
 
-# 마나를 가장 오래 기다린 슬롯. 최대 마나로도 못 내는 주문은 다른 슬롯을 막지 않게 제외한다.
-func _longest_waiting() -> Slot:
-	var best: Slot = null
-	var longest := MANA_WAIT_RESERVE
-	for s in slots:
-		if s.enabled and s.mana_wait >= longest and float(s.spell["mana_cost"]) <= ArenaPlayer.MAX_MANA:
-			longest = s.mana_wait
-			best = s
-	return best
+# 실제로 내는 마나. 비용이 최대 마나보다 큰 주문은 마나가 가득 찼을 때 전부 써서 시전한다 (영영 못 쏘는 일이 없게).
+static func cast_cost(spell: Dictionary) -> float:
+	return minf(float(spell["mana_cost"]), ArenaPlayer.MAX_MANA)
 
-func _try_cast_slot(s: Slot) -> bool:
+func _try_cast_slot(s: Slot, cost: float, keep: float) -> bool:
 	var spell := s.spell
 	var risk: Array = spell["risk_tags"]
-	var cost := float(spell["mana_cost"])
 	var blood := risk.has("SELF_HP_COST")
 	var tgt := enemies.nearest(player.global_position, TARGET_RANGE)
 	if tgt == null:
 		return false
 	var origin := player.cast_origin() # 지팡이 보주에서 발사
-	player.spend(cost, blood)
+	player.spend(cost, blood, keep)
 	if risk.has("SELF_HP_COST"):
 		player.hp = maxf(1.0, player.hp - 1.0) # 피의 계약 대가
 	cast_spell(spell, origin, (tgt.pos - origin).normalized(), 0, true)

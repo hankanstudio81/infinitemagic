@@ -36,6 +36,11 @@ func _ready() -> void:
 	await _case_reaction_steam()
 	await _case_reaction_shatter()
 	await _case_reaction_plasma()
+	await _case_shot_fx()
+	await _case_reaction_fx()
+	await _case_area_thin()
+	await _case_zone_cast()
+	await _case_no_dead_slot()
 	await _case_feedback()
 
 	print("\nCOMBO SCENARIO RESULT: %d passed, %d failed" % [_passes, _fails])
@@ -201,6 +206,113 @@ func _case_reaction_plasma() -> void:
 	await _seconds(0.4)
 	_expect(_c("reaction_PLASMA") >= 1, "플라즈마 발동 (%d)" % _c("reaction_PLASMA"))
 	_expect(side.hp < side_hp, "옆 적이 폭발/연쇄 피해를 받음")
+
+func _case_shot_fx() -> void:
+	print("\n[발사 빛·소멸 효과]")
+	await _reset()
+	rt.cast_spell(SpellCompiler.compile(SpellPresets.recipe([E.WIND], F.ARROW)), arena.player.position, Vector2.UP, 0, true)
+	_expect(arena.vfx.active_sprites == 1, "직접 시전 → 발사 빛 1개 (%d)" % arena.vfx.active_sprites)
+	await _reset()
+	_cast(SpellPresets.recipe([E.WIND], F.ARROW, ["split"]), Vector2.UP)
+	_expect(arena.vfx.active_sprites == 0, "하위 주문 시전은 발사 빛 없음 (%d)" % arena.vfx.active_sprites)
+	await _seconds(1.25) # 화살 지속 1.2초
+	_expect(arena.vfx.active_sprites == 3, "빗나간 화살 3발 → 소멸 효과 3개 (%d)" % arena.vfx.active_sprites)
+	await _seconds(0.3)
+	_expect(arena.vfx.active_sprites == 0, "소멸 효과가 풀로 돌아감 (%d)" % arena.vfx.active_sprites)
+
+func _count_react_fx() -> int:
+	var n := 0
+	for f in arena.vfx._fx:
+		if f.active and f.src.position.y >= arena.vfx.REACT_ORIGIN.y:
+			n += 1
+	return n
+
+func _case_reaction_fx() -> void:
+	print("\n[원소 반응·이중 원소 효과, 적 탄 순서]")
+	for pair: Array in [[E.FIRE, E.ICE], [E.ICE, E.LIGHTNING], [E.FIRE, E.WIND], [E.FIRE, E.EARTH],
+			[E.LIGHTNING, E.WIND], [E.FIRE, E.LIGHTNING], [E.FIRE, E.SHADOW]]:
+		await _reset()
+		await _seconds(0.1) # 반응 그림 최소 간격이 지나게
+		for i in range(6):
+			_dummy(Vector2(20 + i * 2, -6 + i * 2))
+		await _frames(2)
+		_cast(SpellPresets.recipe(pair, F.WAVE))
+		_expect(_count_react_fx() == 1, "%s: 6명 동시 적중에도 반응 그림 1개 (%d)" % [SpellCompiler.compile(SpellPresets.recipe(pair, F.WAVE))["reaction"], _count_react_fx()])
+	await _reset()
+	arena.vfx.boom(Vector2.ZERO, E.FIRE, 30.0, E.ICE)
+	_expect(arena.vfx.active_sprites == 1, "이중 원소 폭발도 자리 1개만 사용")
+	await _reset()
+	var z: int = arena.enemies.z_index + arena.enemies._shot_layer.z_index
+	_expect(z > arena.runtime.z_index and z > arena.vfx.z_index, "적 탄이 내 마법·이펙트보다 위 (z %d)" % z)
+
+func _shown_zones() -> int:
+	var n := 0
+	for o in rt._objs:
+		if o.active and o.sprite.visible:
+			n += 1
+	return n
+
+func _case_area_thin() -> void:
+	print("\n[겹친 장판 솎기]")
+	await _reset()
+	var c := SpellCompiler.compile(SpellPresets.recipe([E.ICE], F.ZONE))
+	var at: Vector2 = arena.player.position
+	for i in range(20):
+		rt.cast_spell(c, at + Vector2(i % 5, i / 5), Vector2.RIGHT, 0, false)
+	rt.cast_spell(c, at + Vector2(float(c["radius"]) * 1.5, 0), Vector2.RIGHT, 0, false)
+	await _frames(1)
+	var total := rt.active_count
+	_expect(total == 21 and _shown_zones() == 2, "장판 %d개 중 떨어진 자리 2개만 그림 (%d)" % [total, _shown_zones()])
+	for o in rt._objs: # 그려지던 장판이 먼저 끝나면
+		if o.active and o.sprite.visible:
+			rt._release(o)
+	await _seconds(0.35)
+	_expect(_shown_zones() == 1, "남은 장판이 이어받아 그려짐 (%d)" % _shown_zones())
+
+func _case_zone_cast() -> void:
+	print("\n[장판이 화면 안에 깔림]")
+	await _reset()
+	_dummy(Vector2(0, 220))
+	await _frames(2)
+	var zone := SpellPresets.recipe([E.LIGHTNING], F.ZONE)
+	rt.cast_spell(SpellCompiler.compile(zone), arena.player.cast_origin(), Vector2.DOWN, 0, true)
+	var d := -1.0
+	for o in rt._objs:
+		if o.active and o.kind == SpellRuntime.Kind.ZONE:
+			d = o.pos.distance_to(arena.player.cast_origin())
+	_expect(d > 0.0 and d <= SpellRuntime.ZONE_CAST_RANGE + 1.0, "적이 220 떨어져도 장판은 화면 안 (거리 %.0f)" % d)
+
+# 카드를 아무리 붙여도 모든 슬롯이 자기 쿨다운대로 나가고, 다른 슬롯 때문에 밀리지 않는다
+func _case_no_dead_slot() -> void:
+	print("\n[슬롯마다 자기 쿨다운대로 시전]")
+	var shots := [0, 0, 0, 0]
+	var on_cast := func(i: int) -> void: shots[i] += 1
+	rt.cast_fired.connect(on_cast)
+	var heavy := ["split", "split", "split", "echo"]
+	for forms: Array in [[F.ARROW, F.ORB, F.WAVE, F.ARROW], [F.ZONE, F.SUMMON, F.AURA, F.ARROW]]:
+		await _reset()
+		_dummy(Vector2(60, 0), 1000000.0)
+		rt.set_loadout([SpellPresets.recipe([E.SHADOW], forms[0], heavy), SpellPresets.recipe([E.SHADOW], forms[1], heavy),
+			SpellPresets.recipe([E.SHADOW], forms[2], heavy), SpellPresets.recipe([E.SHADOW], forms[3])])
+		shots.fill(0)
+		await _seconds(10.5)
+		var ok := true
+		for i in range(4):
+			var cd := float(rt.slots[i].spell["cooldown"])
+			ok = ok and cd <= 8.0 and shots[i] >= int(9.5 / (cd + 0.05)) # 히트스톱으로 조금 늦어질 수 있다
+		_expect(ok, "무거운 주문 셋 + 화살, 10초 시전 수 %s" % [shots])
+	rt.cast_fired.disconnect(on_cast)
+	rt.set_loadout([])
+	# 피의 계약: 마나 대신 체력으로 대가를 내고, 그것만으로 죽지는 않는다
+	var had_god: bool = arena.player.god
+	arena.player.god = false
+	arena.player.hp = 3.0
+	arena.player.pay_blood(1.0)
+	var after_one: float = arena.player.hp
+	arena.player.pay_blood(50.0)
+	_expect(is_equal_approx(after_one, 2.0) and is_equal_approx(arena.player.hp, 1.0) and not arena.player.dead, "피의 계약은 체력을 깎되 1은 남긴다")
+	arena.player.hp = ArenaPlayer.MAX_HP
+	arena.player.god = had_god
 
 func _case_feedback() -> void:
 	print("\n[타격 피드백: 팝업/이펙트/처치]")

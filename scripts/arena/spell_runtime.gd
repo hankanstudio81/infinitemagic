@@ -17,18 +17,34 @@ const MAX_TRIGGER_CASTS_PER_FRAME := 48
 const MAX_PENDING := 128     # 메아리 재시전 대기열 상한 (트리거 연쇄로 무한히 쌓이지 않게)
 const ECHO_DELAY := 0.4
 const TARGET_RANGE := 240.0
+# 장판 중심의 최대 거리. 적이 더 멀면 그쪽 길목에 깐다 (세로 화면 반폭 180, 가로 화면 반높이 135 안쪽)
+const ZONE_CAST_RANGE := 110.0
 const TICK := 0.5           # 장판/오라 피해 주기 (표의 피해는 초당)
+const ORBIT_RADIUS := 34.0
 const ORBIT_TICK := 0.4     # 정령이 같은 적을 다시 때리는 간격
-const AREA_ALPHA := 0.42      # 장판/오라가 캐릭터와 적을 가리지 않도록
+const AREA_FRAME_TIME := 0.28   # 장판·오라·정령의 두 장 교대 간격
+const AREA_GROW := 0.16         # 펼쳐지는 시간
+const AREA_SHRINK := 0.22       # 오므라드는 시간
+const AREA_Z := -6              # 이 노드(z 1) 기준: 바닥(-10) 위, 적(0) 아래에 깔린다
+# 과부하를 화면에 보일지 (게이지·붉은 테두리·문구·흔들림·위험 표시). 꺼도 경량 모드와 히트스톱 생략은 뒤에서 그대로 돈다.
+const SHOW_OVERLOAD := false
 const OVERLOAD_THRESHOLD := 150 # 1초 동안 생성된 투사체·폭발 수 임계치 (기획서)
 const OVERLOAD_GAIN := 0.1      # 임계치 초과 1개당 초당 게이지 상승
 const OVERLOAD_DECAY := 6.0     # 임계치 아래일 때 초당 감소
 const MELTDOWN_EXIT := 60.0     # 상한 연출 해제 지점 (히스테리시스)
 const HITSTOP_OFF_AT := 50.0    # 게이지가 이만큼 차면 히트스톱 생략
 
+# 같은 장판이 이 비율(반경 기준)보다 가까이 겹치면 하나만 그린다. 피해는 모두 그대로 들어간다.
+const AREA_THIN := 0.75
+const REACT_FX_GAP := 0.06     # 반응 그림의 최소 간격. 그 사이 적중은 일반 적중 그림
+const PLASMA_RADIUS := 22.0
+const SHATTER_RADIUS := 28.0
 const CRIT_COLOR := Color(1.0, 0.95, 0.46)
 const CHAIN_POPUP := Color(1.0, 0.9, 0.0)
 const CHAIN_COLOR := Color("ffffff")    # 번개 팔레트 코어색 (매 연쇄마다 배열을 만들지 않도록 상수)
+const SHOT_FRAME_TIME := 0.08   # 투사체 깜빡임 간격
+const ARROW_OFFSET := Vector2(-5, 0) # 화살 촉이 판정 중심에 오도록 그림을 뒤로 민다
+const ARROW_SNAP := PI / 16.0   # 그림 각도만 11.25도 단위로 맞춘다 (어중간한 각도의 픽셀 깨짐 방지). 이동 방향은 그대로
 const NO_ELEMENTS: Array = []
 # 카운터 키 문자열을 매 적중마다 이어 붙이지 않도록 미리 만든 키
 const REACTION_KEYS := {"STEAM": "reaction_STEAM", "SHATTER": "reaction_SHATTER", "FIRESTORM": "reaction_FIRESTORM",
@@ -64,7 +80,8 @@ class SpellObj:
 	var depth := 0
 	var follow_player := false
 	var orbit_angle := 0.0
-	var spin := 0.0
+	var base_scale := 1.0 # 장판·오라의 다 펼쳐진 크기
+	var grown := false
 
 class Slot:
 	var recipe: Dictionary
@@ -87,7 +104,6 @@ var spawned_last_second := 0  # 최근 1초(0.1초 버킷 10개 이동창) 투�
 var meltdown := false          # 게이지 상한: 장식 효과·작은 숫자를 줄이는 경량 모드
 var meltdown_count := 0
 var peak_per_second := 0
-var waiting_for_mana := false
 var dropped_echoes := 0
 var last_us := 0 # 지난 물리 프레임 처리 시간 (디버그 HUD/테스트용)
 # 테스트/디버그용 누적 카운터: 시전, 메아리, 트리거 이벤트별, 원소 반응별
@@ -100,6 +116,15 @@ var _pending: Array[Dictionary] = []  # 메아리 재시전 대기열
 var _trigger_budget := MAX_TRIGGER_CASTS_PER_FRAME
 var _spawn_counter := 0
 var _bucket_t := 0.0
+var _shot_t := 0.0
+var _shot_frame := 0          # 모든 투사체가 시계 하나를 같이 쓴다
+var _shot_flip := false       # 이번 프레임에 그림이 바뀌었는가
+var _area_t := 0.0
+var _area_frame := 0
+var _area_flip := false
+# 화면에 그리는 장판 목록 (크기 고정, 앞에서 _shown_n개만 유효)
+var _shown_areas: Array[SpellObj] = []
+var _shown_n := 0
 var _buckets := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 var _bucket_i := 0
 var _buf: Array = []
@@ -109,9 +134,12 @@ var _buf_depth := 0
 var _chain_ex := {}
 var _bounds := Rect2()   # 투사체 소멸 경계 (아레나 + 32px), 매 프레임 grow 계산 제거
 var _reaction_popup_t := 0.0
+var _react_fx_t := 0.0
+var _hit_alt := 0 # 이중 원소: 적중 그림을 두 원소가 번갈아 쓴다
 var _rr := 0 # 풀이 가득 찼을 때 회수할 슬롯 (라운드로빈 = 가장 오래 전에 재사용된 슬롯)
 
 func _ready() -> void:
+	_shown_areas.resize(MAX_OBJECTS)
 	for i in range(MAX_OBJECTS):
 		var o := SpellObj.new()
 		o.idx = i
@@ -134,15 +162,22 @@ func set_loadout(recipes: Array) -> void:
 
 # 조합이 확정되는 시점에 하위 주문까지 텍스처를 미리 구워 둔다.
 func _prebake(spell: Dictionary) -> void:
-	PixelEffectGenerator.get_or_bake(spell, _tex_size(spell["form"]))
+	_bake_textures(spell)
 	for sub in spell["triggered_spells"]:
 		_prebake(sub)
 
-static func _tex_size(form: int) -> int:
+# 텍스처를 컴파일된 주문에 붙여 둔다: 시전 때 캐시 키 문자열을 만들지 않는다.
+static func _bake_textures(spell: Dictionary) -> void:
+	var form: int = spell["form"]
 	match form:
-		F.ZONE, F.AURA, F.WAVE:
-			return 32
-	return 16
+		F.ARROW, F.ORB:
+			spell["tex"] = PixelEffectGenerator.get_shot(spell)
+		F.ZONE, F.AURA:
+			spell["tex"] = PixelEffectGenerator.get_area(spell)
+		F.SUMMON:
+			spell["tex"] = PixelEffectGenerator.get_spirit(spell)
+		_:
+			spell["tex"] = null # 파동은 VfxPool이 시트에서 바로 그린다
 
 # ---------------------------------------------------------------- 레벨업 카드 연결
 func recipes() -> Array:
@@ -198,12 +233,12 @@ func _physics_step(delta: float) -> void:
 	_trigger_budget = MAX_TRIGGER_CASTS_PER_FRAME
 	_bounds = arena_rect.grow(32.0)
 	_reaction_popup_t = maxf(0.0, _reaction_popup_t - delta)
+	_react_fx_t = maxf(0.0, _react_fx_t - delta)
 	_tick_overload(delta)
 	if player == null or player.dead:
 		_update_objects(delta)
 		return
 
-	waiting_for_mana = false
 	for i in range(slots.size()):
 		var s := slots[i]
 		s.cd = maxf(0.0, s.cd - delta)
@@ -234,19 +269,12 @@ func _physics_step(delta: float) -> void:
 func _try_cast_slot(s: Slot) -> bool:
 	var spell := s.spell
 	var risk: Array = spell["risk_tags"]
-	var cost := float(spell["mana_cost"])
-	var blood := risk.has("SELF_HP_COST")
-	# 마나가 없으면 적 탐색도 하지 않는다 (마나 대기 중 매 프레임 탐색 비용 제거)
-	if not player.can_pay(cost, blood):
-		waiting_for_mana = true
-		return false
 	var tgt := enemies.nearest(player.global_position, TARGET_RANGE)
 	if tgt == null:
 		return false
 	var origin := player.cast_origin() # 지팡이 보주에서 발사
-	player.spend(cost, blood)
 	if risk.has("SELF_HP_COST"):
-		player.hp = maxf(1.0, player.hp - 1.0) # 피의 계약 대가
+		player.pay_blood(maxf(1.0, float(spell["cooldown"]))) # 피의 계약 대가: 쿨다운 1초당 체력 1 (최소 1)
 	cast_spell(spell, origin, (tgt.pos - origin).normalized(), 0, true)
 	return true
 
@@ -266,7 +294,11 @@ func _fire(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int, from_pl
 		dir = Vector2.from_angle(randf() * TAU)
 	var n := maxi(1, int(spell["proj_count"]))
 	var form: int = spell["form"]
-	var tex := PixelEffectGenerator.get_or_bake(spell, _tex_size(form))
+	if not spell.has("tex"):
+		_bake_textures(spell) # 슬롯을 거치지 않은 직접 시전
+	var tex: Texture2D = spell["tex"]
+	if from_player: # 발사 빛은 직접 쏠 때만 (트리거 하위 주문은 생략)
+		vfx.cast(origin, spell["elements"][0])
 	match form:
 		F.ARROW, F.ORB:
 			var spread := minf(deg_to_rad(12.0) * (n - 1), deg_to_rad(150.0))
@@ -283,17 +315,21 @@ func _fire(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int, from_pl
 				o.pierce_left = int(spell["pierce"])
 				o.bounce_left = int(spell["bounce"])
 				o.homing = float(spell["homing"])
-				o.sprite.rotation = a
+				o.sprite.hframes = PixelEffectGenerator.SHOT_FRAMES
+				o.sprite.frame = (_shot_frame + o.idx) & 1
+				if form == F.ARROW:
+					o.sprite.offset = ARROW_OFFSET
+					o.sprite.rotation = snappedf(a, ARROW_SNAP) # 구체는 세워 둔 채로 난다 (회전하면 픽셀이 깨진다)
 		F.WAVE:
 			for k in range(n):
 				var a := dir.angle() + (0.0 if n == 1 else lerpf(-PI * 0.6, PI * 0.6, float(k) / (n - 1)))
-				_wave(spell, tex, origin, Vector2.from_angle(a), depth)
+				_wave(spell, origin, Vector2.from_angle(a), depth)
 		F.ZONE:
 			for k in range(n):
 				var at := origin
 				if from_player:
 					var tgt := enemies.nearest(origin, TARGET_RANGE)
-					at = tgt.pos if tgt else origin + dir * 60.0
+					at = origin + (tgt.pos - origin).limit_length(ZONE_CAST_RANGE) if tgt else origin + dir * 60.0
 				if n > 1:
 					at += Vector2.from_angle(TAU * k / n) * float(spell["radius"]) * 0.8
 				_spawn_area(Kind.ZONE, spell, tex, at, depth, false)
@@ -305,6 +341,7 @@ func _fire(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int, from_pl
 				var o := _spawn_area(Kind.ORBITER, spell, tex, origin, depth, from_player)
 				o.orbit_angle = TAU * k / n + randf() * 0.3
 				o.radius = 7.0
+				vfx.cast(origin + Vector2.from_angle(o.orbit_angle) * ORBIT_RADIUS, spell["elements"][0])
 
 func _spawn_area(kind: int, spell: Dictionary, tex: Texture2D, at: Vector2, depth: int, follow: bool) -> SpellObj:
 	var o := _spawn(kind, spell, tex, at, depth)
@@ -313,16 +350,41 @@ func _spawn_area(kind: int, spell: Dictionary, tex: Texture2D, at: Vector2, dept
 	o.radius = float(spell["radius"])
 	o.follow_player = follow
 	o.tick_t = 0.0
+	o.sprite.hframes = PixelEffectGenerator.AREA_FRAMES
+	o.sprite.frame = (_area_frame + o.idx) & 1
 	if kind != Kind.ORBITER:
-		o.sprite.scale = Vector2.ONE * (o.radius * 2.0 / float(tex.get_width()))
-		o.sprite.modulate.a = AREA_ALPHA
-		o.spin = randf_range(-0.8, 0.8)
+		o.base_scale = o.radius / PixelEffectGenerator.area_radius(o.radius)
+		o.grown = false
+		o.sprite.scale = Vector2.ONE * o.base_scale * 0.3
+		o.sprite.z_index = AREA_Z
+		_show_area(o)
 	return o
 
-func _wave(spell: Dictionary, tex: Texture2D, origin: Vector2, dir: Vector2, depth: int) -> void:
-	# 파동: 전방 부채꼴 즉발 피해. 오브젝트 대신 플래시만 남긴다.
+# 겹친 장판 솎기: 수십 장이 쌓이면 불투명한 덩어리가 되고 그리는 비용도 커진다
+func _show_area(o: SpellObj) -> void:
+	var near := o.radius * AREA_THIN
+	near *= near
+	for i in range(_shown_n):
+		var s := _shown_areas[i]
+		if s != o and s.active and s.sprite.visible and s.tex == o.tex and s.pos.distance_squared_to(o.pos) < near:
+			o.sprite.visible = false
+			return
+	o.sprite.visible = true
+	if _shown_n < MAX_OBJECTS:
+		_shown_areas[_shown_n] = o
+		_shown_n += 1
+
+# 장판 프레임이 바뀔 때(0.28초)마다 다시 고른다: 대표가 끝나면 남은 장판이 이어받는다
+func _refresh_areas() -> void:
+	_shown_n = 0
+	for o in _objs:
+		if o.active and (o.kind == Kind.ZONE or o.kind == Kind.AURA):
+			_show_area(o)
+
+func _wave(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int) -> void:
+	# 파동: 전방 부채꼴 즉발 피해. 오브젝트 대신 밀려나가는 이펙트만 남긴다.
 	var r: float = float(spell["radius"])
-	vfx.flash(origin + dir * r * 0.5, tex, Color(1, 1, 1, 0.9), r, 0.2, dir.angle())
+	vfx.wave(origin, dir, spell["elements"][0], r, _second_element(spell))
 	_spawn_counter += 1
 	var targets := _take_buf()
 	enemies.query_circle(origin, r, targets)
@@ -365,12 +427,16 @@ func _spawn(kind: int, spell: Dictionary, tex: Texture2D, pos: Vector2, depth: i
 	o.bounce_left = 0
 	o.homing = 0.0
 	o.follow_player = false
-	o.spin = 0.0
+	if o.sprite.z_index != 0:
+		o.sprite.z_index = 0
+	o.sprite.flip_h = false
+	o.sprite.frame = 0
+	o.sprite.hframes = 1
+	o.sprite.offset = Vector2.ZERO
 	o.sprite.texture = tex
 	o.sprite.position = pos
 	o.sprite.rotation = 0.0
 	o.sprite.scale = Vector2.ONE
-	o.sprite.modulate = Color.WHITE
 	o.sprite.visible = true
 	return o
 
@@ -391,11 +457,26 @@ func _expire(o: SpellObj) -> void:
 
 # ---------------------------------------------------------------- 오브젝트 갱신
 func _update_objects(delta: float) -> void:
+	_shot_t += delta
+	_shot_flip = _shot_t >= SHOT_FRAME_TIME
+	if _shot_flip:
+		_shot_t = fmod(_shot_t, SHOT_FRAME_TIME)
+		_shot_frame ^= 1
+	_area_t += delta
+	_area_flip = _area_t >= AREA_FRAME_TIME
+	if _area_flip:
+		_area_t = fmod(_area_t, AREA_FRAME_TIME)
+		_area_frame ^= 1
+		_refresh_areas()
 	for o in _objs:
 		if not o.active:
 			continue
 		o.life -= delta
 		if o.life <= 0.0:
+			if o.kind == Kind.PROJECTILE: # 아무것도 못 맞히고 사거리가 끝남
+				vfx.fizzle(o.pos, o.spell["elements"][0])
+			elif o.kind == Kind.ORBITER:
+				vfx.fizzle(o.sprite.position, o.spell["elements"][0])
 			_expire(o)
 			continue
 		# 주기마다 트리거 (1초)
@@ -426,7 +507,10 @@ func _update_projectile(o: SpellObj, delta: float) -> void:
 			var cur := o.vel.angle()
 			var turn := clampf(wrapf(want - cur, -PI, PI), -o.homing * 6.0 * delta, o.homing * 6.0 * delta)
 			o.vel = o.vel.rotated(turn)
-			o.sprite.rotation = o.vel.angle() # 방향이 바뀌는 투사체만 매 프레임 회전 갱신
+			if o.spell["form"] == F.ARROW:
+				o.sprite.rotation = snappedf(o.vel.angle(), ARROW_SNAP) # 방향이 바뀌는 투사체만 매 프레임 회전 갱신
+	if _shot_flip:
+		o.sprite.frame = (_shot_frame + o.idx) & 1
 	o.pos += o.vel * delta
 	o.sprite.position = o.pos.round()
 	if not _bounds.has_point(o.pos):
@@ -462,14 +546,14 @@ func _update_projectile(o: SpellObj, delta: float) -> void:
 			var nxt := enemies.nearest(o.pos, 140.0, o.hit)
 			if nxt:
 				o.vel = (nxt.pos - o.pos).normalized() * o.vel.length()
-				o.sprite.rotation = o.vel.angle()
+				o.sprite.rotation = snappedf(o.vel.angle(), ARROW_SNAP)
 				return
 		_expire(o)
 		return
 
 func _explode(o: SpellObj, spell: Dictionary, at: Vector2, dir: Vector2) -> void:
 	var r: float = spell["radius"]
-	vfx.flash(at, o.tex, Color(1, 1, 1, 0.95), r, 0.2)
+	vfx.boom(at, spell["elements"][0], r, _second_element(spell))
 	var targets := _take_buf()
 	enemies.query_circle(at, r, targets)
 	var depth := o.depth
@@ -483,10 +567,15 @@ func _update_area(o: SpellObj, delta: float) -> void:
 	if o.follow_player and player:
 		o.pos = player.global_position
 	o.sprite.position = o.pos.round()
-	o.sprite.rotation += o.spin * delta
-	# 끝나갈 때 흐려짐 (마지막 0.4초만 갱신: 매 프레임 modulate 읽기/쓰기 제거)
-	if o.life < 0.4:
-		o.sprite.modulate.a = AREA_ALPHA * clampf(o.life / 0.4, 0.0, 1.0)
+	if _area_flip:
+		o.sprite.frame = (_area_frame + o.idx) & 1
+	# 펼쳐질 때와 오므라들 때만 크기를 바꾼다. 유지 중에는 실제 픽셀 크기 그대로 (회전·투명도 변화 없음)
+	if not o.grown:
+		var t := minf(1.0, (o.max_life - o.life) / AREA_GROW)
+		o.grown = t >= 1.0
+		o.sprite.scale = Vector2.ONE * o.base_scale * lerpf(0.3, 1.0, t)
+	elif o.life < AREA_SHRINK:
+		o.sprite.scale = Vector2.ONE * o.base_scale * (o.life / AREA_SHRINK)
 	o.tick_t -= delta
 	if o.tick_t > 0.0:
 		return
@@ -506,12 +595,14 @@ func _update_area(o: SpellObj, delta: float) -> void:
 func _update_orbiter(o: SpellObj, delta: float) -> void:
 	var center := player.global_position if (o.follow_player and player) else o.pos
 	o.orbit_angle += 3.2 * delta
-	var p := center + Vector2.from_angle(o.orbit_angle) * 34.0
+	var p := center + Vector2.from_angle(o.orbit_angle) * ORBIT_RADIUS
 	o.vel = (p - o.pos) / maxf(delta, 0.0001)
 	o.pos = p if o.follow_player else o.pos
 	var draw_pos := p
 	o.sprite.position = draw_pos.round()
-	o.sprite.rotation = o.orbit_angle + PI * 0.5
+	if _area_flip:
+		o.sprite.frame = (_area_frame + o.idx) & 1
+		o.sprite.flip_h = sin(o.orbit_angle) > 0.0 # 도는 방향을 바라본다
 	o.tick_t -= delta
 	if o.tick_t <= 0.0:
 		o.tick_t = 0.1
@@ -546,7 +637,13 @@ func _hit(spell: Dictionary, en: EnemyManager.Enemy, dmg: float, dir: Vector2, d
 	var pal := PixelEffectGenerator.palette_for(elements, 0)
 	counters["hits"] += 1
 	popups.spawn(pos + Vector2(0, -8), dealt, CRIT_COLOR if crit else pal[1], crit, false, killed)
-	vfx.spark(pos, pal, crit)
+	if reaction != "NONE" and _react_fx_t <= 0.0:
+		_react_fx_t = REACT_FX_GAP
+		var react_r := SHATTER_RADIUS if reaction == "SHATTER" else (PLASMA_RADIUS if reaction == "PLASMA" else 16.0)
+		vfx.react(pos, reaction, pal, react_r)
+	else:
+		_hit_alt ^= 1
+		vfx.hit(pos, elements[_hit_alt if elements.size() > 1 else 0], pal, crit)
 	# 히트스톱: 치명타·파쇄만 (자잘한 적중마다 멈추면 끊김처럼 느껴진다). 최소 간격은 HitStop이 지킨다.
 	if crit:
 		HitStop.request(HitStop.CRIT)
@@ -572,6 +669,10 @@ func _hit(spell: Dictionary, en: EnemyManager.Enemy, dmg: float, dir: Vector2, d
 	if killed:
 		_run_triggers(spell, "kill", pos, dir, depth)
 
+static func _second_element(spell: Dictionary) -> int:
+	var elements: Array = spell["elements"]
+	return elements[1] if elements.size() > 1 else -1
+
 func _apply_reaction_extras(reaction: String, pos: Vector2, dmg: float, en: EnemyManager.Enemy) -> void:
 	if reaction == "NONE":
 		return
@@ -585,10 +686,9 @@ func _apply_reaction_extras(reaction: String, pos: Vector2, dmg: float, en: Enem
 	match reaction:
 		"PLASMA":
 			# 프로토타입 임시 반응: 적중 지점 작은 폭발
-			vfx.flash(pos, PixelEffectGenerator.get_or_bake({"form": F.ORB, "elements": [E.FIRE, E.LIGHTNING]}, 16), Color.WHITE, 22.0, 0.15)
-			_area_damage(pos, 22.0, dmg * 0.5, en)
+			_area_damage(pos, PLASMA_RADIUS, dmg * 0.5, en)
 		"SHATTER":
-			_area_damage(pos, 28.0, dmg * 0.3, en)
+			_area_damage(pos, SHATTER_RADIUS, dmg * 0.3, en)
 
 func _area_damage(pos: Vector2, r: float, dmg: float, skip: EnemyManager.Enemy) -> void:
 	var targets := _take_buf()
@@ -635,7 +735,7 @@ func _run_triggers(spell: Dictionary, event: String, pos: Vector2, dir: Vector2,
 # 1초당 생성되는 투사체·폭발(파동·구체 폭발·반응 폭발) 수를 0.1초 버킷 10개 이동창으로 센다.
 # (타격 스파크·파편 같은 장식 이펙트는 세지 않는다: 주문이 얼마나 '폭주'하는지만 본다)
 #   임계치(150/s) 초과 → 초과분만큼 게이지 상승 / 이하 → 감소
-#   70% 경고(HUD 붉은 테두리) / 50% 이상 히트스톱 생략 / 100% 상한 → 경량 모드(meltdown)
+#   70% 경고(HUD 붉은 테두리, SHOW_OVERLOAD일 때만) / 50% 이상 히트스톱 생략 / 100% 상한 → 경량 모드(meltdown)
 func _tick_overload(delta: float) -> void:
 	_bucket_t += delta
 	while _bucket_t >= 0.1:

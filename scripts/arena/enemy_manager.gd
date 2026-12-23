@@ -63,6 +63,7 @@ class Enemy:
 	var speed := 40.0
 	var radius := 6.0
 	var contact := 5.0
+	var power := 1.0 # 보스 광폭화 배수 (평소 1)
 	var sprite: Sprite2D
 	var flash := 0.0
 	var chill_stacks := 0
@@ -124,6 +125,8 @@ var _anim_ms := PackedFloat32Array()
 var _anim_mult := PackedFloat32Array()
 var _serial := 0
 var alive_count := 0
+var ranged_count := 0 # 살아 있는 원거리·마법 적 수 (동시 상한용)
+var dmg_mult := 1.0   # 시간에 따른 적 피해 배수 (arena가 시간표에서 넣는다)
 var last_spawned: Enemy # 테스트에서 방금 만든 적을 직접 다루기 위한 참조
 var boss: Enemy        # 살아 있는 보스 (HUD 체력바용)
 var dummy_damage := 0.0 # 무적 적이 받은 누적 피해 (실험실 DPS 측정)
@@ -147,6 +150,8 @@ var _bolt_tex: Array[Texture2D] = []
 const SHOT_LOOKS := ["venom", "spark", "gale", "soul", "spike", "crystal", "shadow", "frost", "rune", "hellfire"]
 var _look_tex := {}
 var _shots_drawn := false
+const SHOT_Z := 4 # 내 마법(1)·캐릭터(2)·이펙트(3)보다 위: 피해야 할 탄이 가려지지 않게
+var _shot_layer: Node2D
 # apply_hit 결과: 적중마다 Dictionary를 새로 만들지 않고 재사용 (호출 직후 값을 읽을 것)
 var _res := {"damage": 0.0, "killed": false, "reaction": "NONE", "crit": false}
 
@@ -163,6 +168,10 @@ func _ready() -> void:
 		for r in range(3):
 			_textures[t * 3 + r] = _anims[t].frames[r * _anims[t].total] if _anims[t] else _bake_enemy_texture(t, r)
 	_build_shot_textures()
+	_shot_layer = Node2D.new()
+	_shot_layer.z_index = SHOT_Z
+	_shot_layer.draw.connect(_draw_shots)
+	add_child(_shot_layer)
 	_shot_pos.resize(MAX_SHOTS)
 	_shot_vel.resize(MAX_SHOTS)
 	_shot_life.resize(MAX_SHOTS)
@@ -203,8 +212,9 @@ func reset() -> void:
 		if en.alive:
 			_release(en)
 	_clear_grid()
+	dmg_mult = 1.0
 	_shot_n = 0
-	queue_redraw()
+	_shot_layer.queue_redraw()
 
 # 화면 모드가 바뀌어 아레나 크기가 달라질 때: 적을 비우고 격자를 새 크기로 다시 만든다
 func set_arena(rect: Rect2) -> void:
@@ -230,6 +240,7 @@ func spawn(type: int, pos: Vector2, hp_mult: float = 1.0, rank: int = MonsterDat
 	en.speed = float(d["speed"]) * randf_range(0.9, 1.1)
 	en.radius = MonsterData.radius_of(type, rank)
 	en.contact = float(d["contact"]) * float(rd["contact"])
+	en.power = 1.0
 	en.element = int(d["element"])
 	en.traits = MonsterData.traits_of(type, rank)
 	en.ranged = d.has("shot")
@@ -288,6 +299,8 @@ func spawn(type: int, pos: Vector2, hp_mult: float = 1.0, rank: int = MonsterDat
 	en.tint = 0
 	en.sprite.visible = true
 	alive_count += 1
+	if en.ranged:
+		ranged_count += 1
 	last_spawned = en
 	return true
 
@@ -300,6 +313,16 @@ func _release(en: Enemy) -> void:
 	en.sprite.visible = false
 	_free.append(en.idx)
 	alive_count -= 1
+	if en.ranged:
+		ranged_count -= 1
+
+# 보스 광폭화 한 단계: 속도·피해가 처음 값의 10%씩 오르고, 원거리 보스는 점점 다가온다
+func rage(en: Enemy) -> void:
+	var k := 1.0 + MonsterData.RAGE_STEP / en.power
+	en.power += MonsterData.RAGE_STEP
+	en.speed *= k
+	en.contact *= k
+	en.keep_range *= 0.9
 
 var last_us := 0 # 이 시스템이 지난 프레임에 쓴 시간 (디버그 HUD/테스트용)
 
@@ -395,7 +418,7 @@ func _physics_process(delta: float) -> void:
 					en.pos += sep / l * (min_d - l) * 0.5
 		bucket.append(en)
 		if player and dist < en.radius + player.radius and not en.anchored:
-			player.take_damage(en.contact)
+			player.take_damage(en.contact * dmg_mult)
 		_update_sprite(en, delta)
 	_update_shots(delta)
 	last_us = Time.get_ticks_usec() - t0
@@ -796,7 +819,7 @@ func _fire_shot(en: Enemy, dir: Vector2) -> void:
 	_shot_pos[i] = start
 	_shot_vel[i] = dir * spd
 	_shot_life[i] = float(sh["range"]) * 1.6 / spd
-	_shot_dmg[i] = float(sh["dmg"]) * float(MonsterData.RANK_DATA[en.rank]["contact"])
+	_shot_dmg[i] = float(sh["dmg"]) * float(MonsterData.RANK_DATA[en.rank]["contact"]) * en.power * dmg_mult
 	_shot_r[i] = float(sh["radius"])
 	var k := int(roundf(dir.angle() / (PI * 0.25))) & 7
 	if sh.has("look"):
@@ -810,7 +833,7 @@ func _update_shots(delta: float) -> void:
 	if _shot_n == 0:
 		if _shots_drawn:
 			_shots_drawn = false
-			queue_redraw()
+			_shot_layer.queue_redraw()
 		return
 	var ppos := player.global_position if player else Vector2.INF
 	var pr := player.radius if player else 0.0
@@ -836,12 +859,12 @@ func _update_shots(delta: float) -> void:
 			continue
 		i += 1
 	_shots_drawn = true
-	queue_redraw()
+	_shot_layer.queue_redraw()
 
 func shot_count() -> int:
 	return _shot_n
 
-func _draw() -> void:
+func _draw_shots() -> void:
 	for i in range(_shot_n):
 		var t: Texture2D = _shot_tex[i]
-		draw_texture(t, (_shot_pos[i] - t.get_size() * 0.5).round())
+		_shot_layer.draw_texture(t, (_shot_pos[i] - t.get_size() * 0.5).round())

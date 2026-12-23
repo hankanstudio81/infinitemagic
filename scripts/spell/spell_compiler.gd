@@ -2,11 +2,12 @@
 # UI/씬과 완전히 분리된 순수 주문 조합 계산기 (Godot 4.x GDScript)
 #
 # 계산 순서 (기획서 '조합 규칙'):
-#   1) 형태(Form)가 기본 수치(피해/마나/쿨다운/범위/지속)를 정한다.
+#   1) 형태(Form)가 기본 수치(피해/시전 무게/쿨다운/범위/지속)를 정한다.
 #   2) 원소(1~2개). 2개면 각각 60% 위력 + 원소 반응.
 #   3) 변형자를 왼쪽부터 적용. 수치·궤적·대가 = 덧셈, 횟수 = 곱셈(비용도 곱함).
 #   4) 트리거는 "오른쪽 슬롯 전체"를 하위 주문으로 묶어 재귀 컴파일한다.
-#   5) 마나 = (형태 기본 + 변형자당 비용 + 숙련 ★당 2) × 횟수 변형자 배수.
+#   5) 시전 무게 = (형태 기본 + 변형자당 3 + 숙련 ★당 2) × 횟수 변형자 배수.
+#      쿨다운 = max(형태 기본, 무게 / 60초당), 무게로 늘어나는 쿨다운은 최대 5초. 마나는 없다.
 #   6) 숙련(선택): recipe의 el_rank / form_rank (없으면 0 → 기존 결과·cache_key 그대로).
 #      ★ = el_rank + form_rank (최대 5). ★3 진화 1단계(피해 +20%), ★5 진화 2단계(처치 시 원소 고유 주문 발동).
 class_name SpellCompiler
@@ -23,12 +24,12 @@ const OVERLOAD_HIT_THRESHOLD := 18.0
 const MAX_TRIGGER_DEPTH := 16
 
 const FORM_BASE := {
-	Form.ARROW:  {"damage": 10.0, "mana": 5.0,  "cooldown": 0.3, "radius": 8.0,  "duration": 1.2, "speed": 260.0},
-	Form.ORB:    {"damage": 25.0, "mana": 15.0, "cooldown": 1.2, "radius": 24.0, "duration": 2.0, "speed": 120.0},
-	Form.WAVE:   {"damage": 18.0, "mana": 10.0, "cooldown": 0.8, "radius": 40.0, "duration": 0.25, "speed": 0.0},
-	Form.ZONE:   {"damage": 6.0,  "mana": 20.0, "cooldown": 3.0, "radius": 48.0, "duration": 4.0, "speed": 0.0},
-	Form.SUMMON: {"damage": 5.0,  "mana": 30.0, "cooldown": 8.0, "radius": 16.0, "duration": 6.0, "speed": 0.0},
-	Form.AURA:   {"damage": 4.0,  "mana": 25.0, "cooldown": 6.0, "radius": 56.0, "duration": 5.0, "speed": 0.0},
+	Form.ARROW:  {"damage": 10.0, "weight": 5.0,  "cooldown": 0.3, "radius": 8.0,  "duration": 1.2, "speed": 260.0},
+	Form.ORB:    {"damage": 25.0, "weight": 15.0, "cooldown": 1.2, "radius": 24.0, "duration": 2.0, "speed": 120.0},
+	Form.WAVE:   {"damage": 18.0, "weight": 10.0, "cooldown": 0.8, "radius": 40.0, "duration": 0.25, "speed": 0.0},
+	Form.ZONE:   {"damage": 6.0,  "weight": 20.0, "cooldown": 3.0, "radius": 48.0, "duration": 4.0, "speed": 0.0},
+	Form.SUMMON: {"damage": 5.0,  "weight": 30.0, "cooldown": 8.0, "radius": 16.0, "duration": 6.0, "speed": 0.0},
+	Form.AURA:   {"damage": 4.0,  "weight": 25.0, "cooldown": 6.0, "radius": 56.0, "duration": 5.0, "speed": 0.0},
 }
 
 # 키는 원소 이름 알파벳 정렬 후 "A+B".
@@ -49,7 +50,10 @@ const EVOLVE_STARS := [3, 5]
 const EL_RANK_DAMAGE := 0.12       # 원소 숙련 1당 피해 +12%, 상태이상 위력 +25%
 const EL_RANK_STATUS := 0.25
 const EVO1_DAMAGE := 0.2
-const STAR_MANA := 2.0
+const STAR_WEIGHT := 2.0
+# 카드를 많이 붙인 주문일수록 쿨다운이 길어진다 (조합의 대가)
+const WEIGHT_PER_SEC := 60.0
+const MAX_WEIGHT_COOLDOWN := 5.0
 # 형태 숙련 1당: 피해/크기/속도/지속 증가율, proj_every = 숙련 N마다 투사체·소환 +1
 const FORM_MASTERY := {
 	Form.ARROW:  {"dmg": 0.05, "size": 0.0,  "speed": 0.10, "dur": 0.0,  "proj_every": 2},
@@ -106,9 +110,9 @@ static func evolve_sub_recipe(element: int) -> Dictionary:
 	var f: int = EVOLVE_SIG.get(element, Form.ARROW)
 	var mods: Array = []
 	if f == Form.ARROW:
-		mods.append({"id": "split", "kind": ModKind.COUNT, "mult_proj": 3.0, "mana": 3.0})
+		mods.append({"id": "split", "kind": ModKind.COUNT, "mult_proj": 3.0, "weight": 3.0})
 		if element == Element.SHADOW:
-			mods.append({"id": "homing", "kind": ModKind.PATH, "add_homing": 1.0, "mana": 3.0})
+			mods.append({"id": "homing", "kind": ModKind.PATH, "add_homing": 1.0, "weight": 3.0})
 	return {"elements": [element], "form": f, "modifiers": mods}
 
 # 레시피 예시(Dictionary):
@@ -116,10 +120,10 @@ static func evolve_sub_recipe(element: int) -> Dictionary:
 #   "elements": [Element.FIRE, Element.ICE],
 #   "form": Form.ORB,
 #   "modifiers": [
-#     {"id": "split", "kind": ModKind.COUNT, "mult_proj": 3.0, "mana": 3.0},
-#     {"id": "power", "kind": ModKind.STAT, "add_damage_pct": 0.4, "mana": 3.0},
-#     {"id": "pierce", "kind": ModKind.PATH, "add_pierce": 1, "mana": 3.0},
-#     {"id": "on_hit", "kind": ModKind.TRIGGER, "sub_recipe": {...}, "mana": 3.0}
+#     {"id": "split", "kind": ModKind.COUNT, "mult_proj": 3.0, "weight": 3.0},
+#     {"id": "power", "kind": ModKind.STAT, "add_damage_pct": 0.4, "weight": 3.0},
+#     {"id": "pierce", "kind": ModKind.PATH, "add_pierce": 1, "weight": 3.0},
+#     {"id": "on_hit", "kind": ModKind.TRIGGER, "sub_recipe": {...}, "weight": 3.0}
 #   ]
 # }
 static func compile(recipe: Dictionary) -> Dictionary:
@@ -140,7 +144,7 @@ static func _compile(recipe: Dictionary, depth: int) -> Dictionary:
 	var proj_count := 1.0
 	var cast_count := 1.0
 	var cost_mult := 1.0
-	var flat_mana_add := 0.0
+	var flat_weight_add := 0.0
 	var pierce := 0
 	var bounce := 0
 	var homing := 0.0
@@ -153,7 +157,7 @@ static func _compile(recipe: Dictionary, depth: int) -> Dictionary:
 		if typeof(mod) != TYPE_DICTIONARY:
 			continue
 		var kind: int = int(mod.get("kind", ModKind.STAT))
-		flat_mana_add += float(mod.get("mana", 3.0))
+		flat_weight_add += float(mod.get("weight", 3.0))
 
 		match kind:
 			ModKind.STAT:
@@ -221,7 +225,7 @@ static func _compile(recipe: Dictionary, depth: int) -> Dictionary:
 		duration_mult_add += float(fm["dur"]) * form_rank
 		if int(fm["proj_every"]) > 0:
 			proj_count *= 1.0 + float(form_rank / int(fm["proj_every"]))
-		flat_mana_add += STAR_MANA * star
+		flat_weight_add += STAR_WEIGHT * star
 		if evolution >= 2 and depth < MAX_TRIGGER_DEPTH:
 			var evo := _compile(evolve_sub_recipe(int(elements[0])), depth + 1)
 			evo["trigger_id"] = "evolve"
@@ -231,7 +235,7 @@ static func _compile(recipe: Dictionary, depth: int) -> Dictionary:
 	var element_weight := 0.6 if elements.size() >= 2 else 1.0
 	var final_damage := float(base["damage"]) * maxf(0.0, 1.0 + damage_mult_add) * element_weight * float(elements.size())
 	var final_radius := float(base["radius"]) * maxf(0.1, 1.0 + size_mult_add)
-	var final_mana := (float(base["mana"]) + flat_mana_add) * cost_mult
+	var final_weight := (float(base["weight"]) + flat_weight_add) * cost_mult
 	var total_hits := proj_count * cast_count
 
 	# 트리거 하위 주문까지 포함한 1회 시전당 예상 효과 수 (과부하 판정용)
@@ -262,8 +266,8 @@ static func _compile(recipe: Dictionary, depth: int) -> Dictionary:
 		"speed": snapped(float(base["speed"]) * maxf(0.1, 1.0 + speed_mult_add), 0.1),
 		"speed_mult": snapped(1.0 + speed_mult_add, 0.01),
 		"duration": snapped(float(base["duration"]) * maxf(0.1, 1.0 + duration_mult_add), 0.01),
-		"cooldown": float(base["cooldown"]),
-		"mana_cost": snapped(final_mana, 0.1),
+		"cooldown": snapped(maxf(float(base["cooldown"]), minf(final_weight / WEIGHT_PER_SEC, MAX_WEIGHT_COOLDOWN)), 0.01),
+		"cast_weight": snapped(final_weight, 0.1),
 		"pierce": pierce,
 		"bounce": bounce,
 		"homing": snapped(homing, 0.01),

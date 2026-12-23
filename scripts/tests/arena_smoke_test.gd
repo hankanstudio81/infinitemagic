@@ -109,8 +109,10 @@ func _report_phase() -> void:
 	_expect(_max["vfx"] <= VfxPool.MAX_SPRITES, "이펙트 <= %d (최대 %d)" % [VfxPool.MAX_SPRITES, _max["vfx"]])
 	_expect(_max["popups"] <= DamagePopups.MAX_POPUPS, "팝업 <= %d (최대 %d)" % [DamagePopups.MAX_POPUPS, _max["popups"]])
 	_expect(_max["enemies"] <= EnemyManager.MAX_ENEMIES, "적 <= %d (최대 %d)" % [EnemyManager.MAX_ENEMIES, _max["enemies"]])
-	_expect(arena.runtime.active_count == _count_visible(arena.runtime), "주문 풀 카운터 = 실제 표시 수")
-	_expect(arena.vfx.active_sprites == _count_visible(arena.vfx), "이펙트 풀 카운터 = 실제 표시 수")
+	var shown := _count_visible(arena.runtime)
+	var thinned := _count_thinned(arena.runtime)
+	_expect(arena.runtime.active_count == shown + thinned, "주문 풀 카운터 = 표시 수 + 솎은 장판 수 (%d = %d + %d)" % [arena.runtime.active_count, shown, thinned])
+	_expect(arena.vfx.active_sprites == _count_fx(arena.vfx), "이펙트 풀 카운터 = 실제 활성 수")
 	if _phase == 3:
 		var rec := arena.runtime.recycled_total + arena.vfx.recycled_total + arena.popups.recycled_total - _recycled_before
 		var thr := arena.runtime.throttled_triggers - _throttled_before
@@ -244,6 +246,22 @@ func _count_visible(node: Node) -> int:
 	var n := 0
 	for c in node.get_children():
 		if c is Sprite2D and c.visible:
+			n += 1
+	return n
+
+# 겹쳐서 일부러 숨긴 장판·오라만 센다. 투사체·정령이 숨어 있으면 세지 않아 검사가 실패한다.
+func _count_thinned(rt: SpellRuntime) -> int:
+	var n := 0
+	for o in rt._objs:
+		if o.active and not o.sprite.visible and (o.kind == SpellRuntime.Kind.ZONE or o.kind == SpellRuntime.Kind.AURA):
+			n += 1
+	return n
+
+# 이펙트는 노드 없이 한 노드가 그리므로 풀에서 직접 센다
+func _count_fx(vfx: VfxPool) -> int:
+	var n := 0
+	for f in vfx._fx:
+		if f.active:
 			n += 1
 	return n
 

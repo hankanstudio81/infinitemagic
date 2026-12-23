@@ -14,8 +14,8 @@ const PICKUP_R := 7.0        # 이 거리 안이면 흡수
 const PULL_SPEED := 260.0
 const BASE_MAGNET := 44.0    # 기본 자석(획득) 범위
 
-# 값에 따라 색/크기: 1 파랑, 5+ 초록, 20+ 빨강 (서바이버 장르 관례)
-const COLORS := [Color(0.36, 0.78, 1.0), Color(0.45, 1.0, 0.55), Color(1.0, 0.36, 0.45)]
+# 값에 따라 색/크기: 1 분홍, 5+ 초록, 20+ 빨강 (파랑은 얼음 장판의 얼음 조각과 헷갈려서 쓰지 않는다)
+const COLORS := [Color(1.0, 0.48, 0.88), Color(0.45, 1.0, 0.55), Color(1.0, 0.36, 0.45)]
 
 var player: ArenaPlayer
 var magnet_radius := BASE_MAGNET
@@ -31,7 +31,7 @@ var _speed := PackedFloat32Array()
 var _alive := PackedByteArray()
 var _free: Array[int] = []
 var _t := 0.0
-# 보석 그림: 단계(파랑·초록·빨강) × 보통/반짝 = 6칸, 칸 11x13. 한 장에서 잘라 그린다
+# 보석 그림: 단계(분홍·초록·빨강) × 보통/반짝 = 6칸, 칸 11x13. 한 장에서 잘라 그린다
 const GEM_SHEET: Texture2D = preload("res://assets/sprites/fx/xp_gems.png")
 const GEM_CELL := Vector2(11, 13)
 const GEM_HALF := Vector2(5, 6)

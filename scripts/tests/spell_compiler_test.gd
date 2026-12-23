@@ -192,6 +192,7 @@ func _check_generator(compiled: Dictionary) -> void:
 	var a32 := _count_opaque(PixelEffectGenerator.get_or_bake(wave, 32).get_image())
 	_expect(a32 > a16 * 3, "32px 파동이 크기에 비례해 확대 (%d → %d px)" % [a16, a32])
 	_check_shots()
+	_check_areas()
 
 	# cache_key 없는 딕셔너리 두 개가 같은 텍스처를 공유하지 않아야 함
 	var ka := PixelEffectGenerator.get_or_bake({"form": F.ARROW, "elements": [E.FIRE]})
@@ -219,6 +220,28 @@ func _check_shots() -> void:
 	var mono := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [E.FIRE], "form": F.ARROW}))
 	var dual := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [E.FIRE, E.ICE], "form": F.ARROW}))
 	_expect(mono.get_image().get_data() != dual.get_image().get_data(), "이중 원소는 꼬리 색이 다름")
+
+# 장판·오라는 실제 반경 크기로 굽고, 오라는 안쪽이 거의 비어 있다. 정령은 원소마다 두 장.
+func _check_areas() -> void:
+	var fills: Array[float] = []
+	for form in [F.ZONE, F.AURA]:
+		var c := SpellCompiler.compile({"elements": [E.FIRE], "form": form})
+		var img := PixelEffectGenerator.get_area(c).get_image()
+		var want := (PixelEffectGenerator.area_radius(c["radius"]) + PixelEffectGenerator.AREA_PAD) * 2
+		_expect(img.get_height() == want and img.get_width() == want * 2, "%s 그림이 판정 반경 크기 (%d px)" % [F.keys()[form], want])
+		var solid := 0
+		for y in range(want / 2 - 20, want / 2 + 20):
+			for x in range(want / 2 - 20, want / 2 + 20):
+				if img.get_pixel(x, y).a > 0.5:
+					solid += 1
+		fills.append(solid / 1600.0)
+	_expect(fills[1] < 0.02 and fills[0] > fills[1], "오라 가운데가 비어 캐릭터를 가리지 않음 (장판 %.2f, 오라 %.2f)" % [fills[0], fills[1]])
+	var big := PixelEffectGenerator.get_area({"form": F.ZONE, "elements": [E.ICE], "radius": 400.0})
+	_expect(big.get_height() == (PixelEffectGenerator.AREA_MAX_R + PixelEffectGenerator.AREA_PAD) * 2, "아주 큰 장판은 상한 크기로 굽는다")
+	for e in E.values():
+		var sp := PixelEffectGenerator.get_spirit({"form": F.SUMMON, "elements": [e]}).get_image()
+		var w := sp.get_width() / 2
+		_expect(_count_opaque(sp) > 120 and sp.get_region(Rect2i(0, 0, w, w)).get_data() != sp.get_region(Rect2i(w, 0, w, w)).get_data(), "정령 %s 두 장" % E.keys()[e])
 
 func _count_opaque(img: Image) -> int:
 	var n := 0

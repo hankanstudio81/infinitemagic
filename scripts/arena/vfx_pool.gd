@@ -13,7 +13,7 @@ const MAX_LINES := 48
 const LINE_SEGS := 5
 const LINE_WIDTH := 1.5
 
-enum Kind { SPARK, BURST, SHARD, FLASH, HALF, SLASH, ANIM }
+enum Kind { SPARK, BURST, SHARD, FLASH, HALF, SLASH, ANIM, WAVE }
 enum Anim { BOOM, HIT, CAST, FIZZLE }
 
 # 시트: art/fx/spell_fx.py. 원소마다 48px 한 줄, 맨 아래 줄은 색을 곱해 쓰는 흰 그림
@@ -24,6 +24,12 @@ const ANIM_SIZE: PackedFloat32Array = [48.0, 24.0, 16.0, 16.0]
 const ANIM_FRAMES: PackedInt32Array = [4, 4, 3, 3]
 const ANIM_LIFE: PackedFloat32Array = [0.24, 0.18, 0.12, 0.15]
 const BOOM_RADIUS := 24.0 # 폭발 그림의 반지름. 판정 반경에 맞춰 확대한다 (0.3초 이하라 비정수 허용)
+const WAVE_ORIGIN := Vector2(0, 304) # 파동: 위쪽 절반만 있는 40x36 칸, 한 줄에 7칸, 원소마다 4장
+const WAVE_CELL := Vector2(40, 36)
+const WAVE_COLS := 7
+const WAVE_FRAMES := 4
+const WAVE_LIFE := 0.24
+const WAVE_SNAP := PI / 16.0
 const SRC_RING := Rect2(0, 288, 16, 16)
 const SRC_SOFT := Rect2(17, 288, 16, 16)
 const SRC_SLASH := Rect2(34, 288, 24, 3)
@@ -48,6 +54,7 @@ class Fx:
 	var spin := 0.0
 	var frames := 1
 	var frame := 0
+	var cell := 0         # 파동: 시트의 첫 칸 번호
 
 class LineFx:
 	var active := false
@@ -184,6 +191,15 @@ func hit(pos: Vector2, element: int, pal: Array, big := false) -> void:
 func boom(pos: Vector2, element: int, radius: float) -> void:
 	_play(Anim.BOOM, element, pos, radius / BOOM_RADIUS)
 
+# 파동: 시전 위치에서 부채꼴로 밀려나간다
+func wave(pos: Vector2, dir: Vector2, element: int, radius: float) -> void:
+	var s := radius / WAVE_CELL.x
+	var f := _emit(Kind.WAVE, SHEET, Rect2(WAVE_ORIGIN, WAVE_CELL), pos.round(), Color.WHITE, WAVE_LIFE, s, s)
+	f.rot = snappedf(dir.angle(), WAVE_SNAP)
+	f.frames = WAVE_FRAMES
+	f.frame = 0
+	f.cell = element * WAVE_FRAMES
+
 # 발사 빛·소멸은 장식이라 풀이 붐비면 생략한다
 func cast(pos: Vector2, element: int) -> void:
 	if not _busy():
@@ -200,7 +216,8 @@ func kill_burst(pos: Vector2, pal: Array, dir: Vector2, power := 1.0, body: Text
 	sl.rot = cut
 	if body and not _busy():
 		_slice(pos, body, dir, cut, power)
-	_emit(Kind.FLASH, SHEET, SRC_SOFT, pos, Color(pal[1], 0.9), 0.1, 1.2 * power, 1.8 * power)
+	if not _busy(): # 가산 블렌드라 여러 마리가 겹쳐 죽으면 하얗게 뭉친다 → 절반 밝기, 붐비면 생략
+		_emit(Kind.FLASH, SHEET, SRC_SOFT, pos, (pal[1] as Color) * 0.45, 0.1, 1.2 * power, 1.8 * power)
 	_emit(Kind.BURST, SHEET, SRC_RING, pos, pal[0], 0.28, 0.5, 2.0 * power)
 	var base_a := dir.angle() if dir.length_squared() > 0.0 else randf() * TAU
 	var shards := int(6 * power) if not _busy() else 2
@@ -224,12 +241,6 @@ func _slice(pos: Vector2, body: Texture2D, dir: Vector2, cut: float, power: floa
 		f.rot = cut
 		f.spin = -2.5 if top else 2.0
 	slices += 1
-
-func flash(pos: Vector2, tex: Texture2D, color: Color, radius: float, life := 0.18, rot := 0.0) -> void:
-	var tex_px := float(tex.get_width())
-	var s := radius * 2.0 / tex_px
-	var f := _emit(Kind.FLASH, tex, Rect2(Vector2.ZERO, tex.get_size()), pos, color, life, s * 0.7, s)
-	f.rot = rot
 
 func chain(a: Vector2, b: Vector2, color: Color) -> void:
 	var lf: LineFx = null
@@ -289,7 +300,7 @@ func _step(delta: float) -> void:
 			_free_fx(f)
 			continue
 		var t := 1.0 - f.life / f.max_life
-		if f.kind == Kind.ANIM:
+		if f.kind == Kind.ANIM or f.kind == Kind.WAVE:
 			f.frame = mini(f.frames - 1, int(t * f.frames))
 			_anims[_anim_n] = f
 			_anim_n += 1
@@ -356,6 +367,14 @@ func _draw_bodies() -> void:
 		var f := _anims[i]
 		var size := f.src.size * f.scale
 		var src := f.src
+		if f.kind == Kind.WAVE:
+			var cell := f.cell + f.frame
+			src.position += Vector2(cell % WAVE_COLS, cell / WAVE_COLS) * WAVE_CELL
+			_bodies.draw_set_transform(f.pos, f.rot)
+			_bodies.draw_texture_rect_region(SHEET, Rect2(0.0, -size.y, size.x, size.y), src)
+			_bodies.draw_texture_rect_region(SHEET, Rect2(0.0, 0.0, size.x, -size.y), src) # 아래쪽 절반 = 뒤집기
+			_bodies.draw_set_transform(Vector2.ZERO)
+			continue
 		src.position.x += f.frame * src.size.x
 		_bodies.draw_texture_rect_region(SHEET, Rect2(f.pos - size * 0.5, size), src)
 	_body_us = Time.get_ticks_usec() - t0

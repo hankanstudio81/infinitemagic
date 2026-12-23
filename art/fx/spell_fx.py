@@ -1,11 +1,13 @@
-# 플레이어 주문 이펙트 시트 생성기 → assets/sprites/fx/spell_fx.png (288x304)
+# 플레이어 주문 이펙트 시트 생성기 → assets/sprites/fx/spell_fx.png (288x448)
 # 원소마다 48px 높이 한 줄: 폭발 48x48 4장 | 적중 24x24 4장, 그 아래 발사 16x16 3장 + 소멸 16x16 3장.
 # 맨 아래 16px 줄: 색을 곱해 쓰는 흰 그림 (링 16, 빛 16, 베기 24x3, 점 2x2).
+# 그 아래: 파동 40x36 원소별 4장 (한 줄에 7칸). 위쪽 절반만 두고 그릴 때 아래로 뒤집는다. 왼쪽 아래 = 시전 위치.
 # 난수 없이 공식만 쓴다. 색은 원소 3색 + 흰색. 실행: python art/fx/spell_fx.py
 import math, os, sys
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from spell_shots import PAL, line
+from spell_area import save
 
 TAU = math.tau
 
@@ -144,8 +146,59 @@ def fizzle(e, f):   # 소멸: 작은 조각으로 흩어진다
     if f == 2: dots(px, 16, 5, 6.2, 1, "#", e * .5 + .3); dots(px, 16, 3, 5, 1, "-", e)
     return px
 
+WR = 40             # 파동 그림의 반경
+def wave(e, f):
+    """오른쪽으로 밀려나는 120도 부채꼴 띠의 위쪽 절반. (0, 35)가 시전 위치 바로 위 줄."""
+    px = {}
+    out = WR * (.46, .74, .93, 1.0)[f]
+    th = (11, 13, 10, 5)[f]
+    lim = math.radians(60)
+    for y in range(36):
+        for x in range(WR):
+            dy, dx = 35.5 - y, x + .5
+            d, a = math.hypot(dx, dy), math.atan2(dy, dx)
+            if a > lim: continue
+            t = math.sqrt(max(0, 1 - (a / lim) ** 2.4)) * th
+            q = (out - d) / max(t, .01)     # 0 = 앞쪽 끝, 1 = 뒤쪽 끝
+            arc = a * out                   # 호를 따라 잰 거리
+            k = None
+            if e == 0:
+                q2 = q + .22 * math.sin(arc * .9 + f) + .12 * math.sin(arc * 2.1)
+                if 0 <= q2 <= 1: k = "-" if q2 < .14 else "#" if q2 < .42 else "+" if q2 < .72 else "W" if f < 2 else "#"
+                if f == 3 and (int(arc / 3) + int(d / 3)) % 2: k = None
+            elif e == 1:
+                tooth = abs((arc / 7 + .5) % 1 - .5) * 2     # 0 = 가시 끝
+                if tooth * .62 <= q <= 1: k = "W" if q - tooth * .62 < .16 else "+" if (arc / 7 + .5) % 1 < .5 else "#"
+                if k and q > .85: k = "-"
+                if f == 3 and tooth > .55: k = None
+            elif e == 2:
+                z = .5 + .42 * (abs((arc / 8) % 1 - .5) * 4 - 1)
+                if 0 <= q <= 1 and abs(q - z) < .17: k = "W"
+                elif 0 <= q <= 1 and abs(q - z) < .34: k = "#"
+                if not k and f in (1, 2) and int(arc) % 11 == 4 and 0 < q < 1.7: k = "-"
+                if f == 3 and int(arc / 5) % 2: k = None
+            elif e == 3:
+                cell = arc / 8; u = (cell % 1 - .5) * 8; v = (q - .4 - .16 * (int(cell) % 2)) * th
+                r = 4.4 - (int(cell) * 3 % 4) * .5 - (1.6 if f == 3 else 0)
+                rr = math.hypot(u, v)
+                if rr < r and q > -.1: k = "+" if v < -r * .3 else "#" if rr < r - 1 else "-"
+                elif .55 < q < 1.05 and f < 3 and (x * 3 + y * 5) % 4 < 2: k = "-"
+            elif e == 4:
+                if 0 <= q <= .34: k = "W" if q < .2 else "+"
+                elif .5 <= q <= .68 and a < lim * .8: k = "#"
+                elif .86 <= q <= 1 and a < lim * .55: k = "#" if f < 2 else "-"
+                if f == 3 and q > .4: k = None
+            else:
+                q2 = q + .1 * math.sin(arc * .8)
+                if 0 <= q2 <= 1: k = "+" if q2 < .14 else "#" if q2 < .34 else "-"
+                if q2 > .55 and abs((arc / 6) % 1 - .5) < (q2 - .55): k = None
+                if .9 < q2 < 1 and k: k = "#"
+                if f == 3 and q2 > .5: k = None
+            if k: px[(x, y)] = k
+    return px
+
 def build():
-    im = Image.new("RGBA", (288, 304))
+    im = Image.new("RGBA", (288, 448))
     def blit(px, m, ox, oy):
         for (x, y), k in px.items(): im.putpixel((ox + x, oy + y), tuple(bytes.fromhex(m[k])) + (255,))
     for e in range(6):
@@ -166,16 +219,11 @@ def build():
             for yy in (288, 290): im.putpixel((34 + x, yy), (255, 255, 255, 64))
     for y in range(4):      # 점(2x2)은 번개 선에도 늘려 쓰므로 바깥 1px까지 채운다
         for x in range(4): im.putpixel((60 + x, 288 + y), (255,) * 4)
+    for i in range(24):
+        m = dict(zip("#+-", PAL[i // 4])); m["W"] = "ffffff"
+        blit(wave(i // 4, i % 4), m, i % 7 * WR, 304 + i // 7 * 36)
     return im
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../assets/sprites/fx/spell_fx.png")
-    im = build()
-    data = list(im.get_flattened_data())
-    cols = sorted({p for p in data if p[3]})
-    p = Image.new("P", im.size, 0)
-    p.putpalette([0, 0, 0] + [v for c in cols for v in c[:3]])
-    idx = {c: i + 1 for i, c in enumerate(cols)}
-    p.putdata([idx.get(q, 0) for q in data])
-    p.save(out, transparency=bytes([0] + [c[3] for c in cols]), optimize=True)
-    print(out, im.size, len(cols), "colors", os.path.getsize(out), "bytes")
+    save(build(), out)

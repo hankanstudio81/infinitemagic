@@ -38,6 +38,7 @@ func _ready() -> void:
 	await _case_reaction_plasma()
 	await _case_shot_fx()
 	await _case_reaction_fx()
+	await _case_area_thin()
 	await _case_feedback()
 
 	print("\nCOMBO SCENARIO RESULT: %d passed, %d failed" % [_passes, _fails])
@@ -241,6 +242,30 @@ func _case_reaction_fx() -> void:
 	await _reset()
 	var z: int = arena.enemies.z_index + arena.enemies._shot_layer.z_index
 	_expect(z > arena.runtime.z_index and z > arena.vfx.z_index, "적 탄이 내 마법·이펙트보다 위 (z %d)" % z)
+
+func _shown_zones() -> int:
+	var n := 0
+	for o in rt._objs:
+		if o.active and o.sprite.visible:
+			n += 1
+	return n
+
+func _case_area_thin() -> void:
+	print("\n[겹친 장판 솎기]")
+	await _reset()
+	var c := SpellCompiler.compile(SpellPresets.recipe([E.ICE], F.ZONE))
+	var at: Vector2 = arena.player.position
+	for i in range(20):
+		rt.cast_spell(c, at + Vector2(i % 5, i / 5), Vector2.RIGHT, 0, false)
+	rt.cast_spell(c, at + Vector2(float(c["radius"]) * 1.5, 0), Vector2.RIGHT, 0, false)
+	await _frames(1)
+	var total := rt.active_count
+	_expect(total == 21 and _shown_zones() == 2, "장판 %d개 중 떨어진 자리 2개만 그림 (%d)" % [total, _shown_zones()])
+	for o in rt._objs: # 그려지던 장판이 먼저 끝나면
+		if o.active and o.sprite.visible:
+			rt._release(o)
+	await _seconds(0.35)
+	_expect(_shown_zones() == 1, "남은 장판이 이어받아 그려짐 (%d)" % _shown_zones())
 
 func _case_feedback() -> void:
 	print("\n[타격 피드백: 팝업/이펙트/처치]")

@@ -30,6 +30,8 @@ const OVERLOAD_DECAY := 6.0     # 임계치 아래일 때 초당 감소
 const MELTDOWN_EXIT := 60.0     # 상한 연출 해제 지점 (히스테리시스)
 const HITSTOP_OFF_AT := 50.0    # 게이지가 이만큼 차면 히트스톱 생략
 
+# 같은 장판이 이 비율(반경 기준)보다 가까이 겹치면 하나만 그린다. 피해는 모두 그대로 들어간다.
+const AREA_THIN := 0.75
 const REACT_FX_GAP := 0.06     # 반응 그림의 최소 간격. 그 사이 적중은 일반 적중 그림
 const PLASMA_RADIUS := 22.0
 const SHATTER_RADIUS := 28.0
@@ -117,6 +119,9 @@ var _shot_flip := false       # 이번 프레임에 그림이 바뀌었는가
 var _area_t := 0.0
 var _area_frame := 0
 var _area_flip := false
+# 화면에 그리는 장판 목록 (크기 고정, 앞에서 _shown_n개만 유효)
+var _shown_areas: Array[SpellObj] = []
+var _shown_n := 0
 var _buckets := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 var _bucket_i := 0
 var _buf: Array = []
@@ -131,6 +136,7 @@ var _hit_alt := 0 # 이중 원소: 적중 그림을 두 원소가 번갈아 쓴�
 var _rr := 0 # 풀이 가득 찼을 때 회수할 슬롯 (라운드로빈 = 가장 오래 전에 재사용된 슬롯)
 
 func _ready() -> void:
+	_shown_areas.resize(MAX_OBJECTS)
 	for i in range(MAX_OBJECTS):
 		var o := SpellObj.new()
 		o.idx = i
@@ -356,7 +362,29 @@ func _spawn_area(kind: int, spell: Dictionary, tex: Texture2D, at: Vector2, dept
 		o.grown = false
 		o.sprite.scale = Vector2.ONE * o.base_scale * 0.3
 		o.sprite.z_index = AREA_Z
+		_show_area(o)
 	return o
+
+# 겹친 장판 솎기: 수십 장이 쌓이면 불투명한 덩어리가 되고 그리는 비용도 커진다
+func _show_area(o: SpellObj) -> void:
+	var near := o.radius * AREA_THIN
+	near *= near
+	for i in range(_shown_n):
+		var s := _shown_areas[i]
+		if s != o and s.active and s.sprite.visible and s.tex == o.tex and s.pos.distance_squared_to(o.pos) < near:
+			o.sprite.visible = false
+			return
+	o.sprite.visible = true
+	if _shown_n < MAX_OBJECTS:
+		_shown_areas[_shown_n] = o
+		_shown_n += 1
+
+# 장판 프레임이 바뀔 때(0.28초)마다 다시 고른다: 대표가 끝나면 남은 장판이 이어받는다
+func _refresh_areas() -> void:
+	_shown_n = 0
+	for o in _objs:
+		if o.active and (o.kind == Kind.ZONE or o.kind == Kind.AURA):
+			_show_area(o)
 
 func _wave(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int) -> void:
 	# 파동: 전방 부채꼴 즉발 피해. 오브젝트 대신 밀려나가는 이펙트만 남긴다.
@@ -444,6 +472,7 @@ func _update_objects(delta: float) -> void:
 	if _area_flip:
 		_area_t = fmod(_area_t, AREA_FRAME_TIME)
 		_area_frame ^= 1
+		_refresh_areas()
 	for o in _objs:
 		if not o.active:
 			continue

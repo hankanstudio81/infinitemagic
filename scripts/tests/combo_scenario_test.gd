@@ -37,6 +37,7 @@ func _ready() -> void:
 	await _case_reaction_shatter()
 	await _case_reaction_plasma()
 	await _case_shot_fx()
+	await _case_reaction_fx()
 	await _case_feedback()
 
 	print("\nCOMBO SCENARIO RESULT: %d passed, %d failed" % [_passes, _fails])
@@ -215,6 +216,31 @@ func _case_shot_fx() -> void:
 	_expect(arena.vfx.active_sprites == 3, "빗나간 화살 3발 → 소멸 효과 3개 (%d)" % arena.vfx.active_sprites)
 	await _seconds(0.3)
 	_expect(arena.vfx.active_sprites == 0, "소멸 효과가 풀로 돌아감 (%d)" % arena.vfx.active_sprites)
+
+func _count_react_fx() -> int:
+	var n := 0
+	for f in arena.vfx._fx:
+		if f.active and f.src.position.y >= arena.vfx.REACT_ORIGIN.y:
+			n += 1
+	return n
+
+func _case_reaction_fx() -> void:
+	print("\n[원소 반응·이중 원소 효과, 적 탄 순서]")
+	for pair: Array in [[E.FIRE, E.ICE], [E.ICE, E.LIGHTNING], [E.FIRE, E.WIND], [E.FIRE, E.EARTH],
+			[E.LIGHTNING, E.WIND], [E.FIRE, E.LIGHTNING], [E.FIRE, E.SHADOW]]:
+		await _reset()
+		await _seconds(0.1) # 반응 그림 최소 간격이 지나게
+		for i in range(6):
+			_dummy(Vector2(20 + i * 2, -6 + i * 2))
+		await _frames(2)
+		_cast(SpellPresets.recipe(pair, F.WAVE))
+		_expect(_count_react_fx() == 1, "%s: 6명 동시 적중에도 반응 그림 1개 (%d)" % [SpellCompiler.compile(SpellPresets.recipe(pair, F.WAVE))["reaction"], _count_react_fx()])
+	await _reset()
+	arena.vfx.boom(Vector2.ZERO, E.FIRE, 30.0, E.ICE)
+	_expect(arena.vfx.active_sprites == 1, "이중 원소 폭발도 자리 1개만 사용")
+	await _reset()
+	var z: int = arena.enemies.z_index + arena.enemies._shot_layer.z_index
+	_expect(z > arena.runtime.z_index and z > arena.vfx.z_index, "적 탄이 내 마법·이펙트보다 위 (z %d)" % z)
 
 func _case_feedback() -> void:
 	print("\n[타격 피드백: 팝업/이펙트/처치]")

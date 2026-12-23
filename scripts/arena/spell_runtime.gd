@@ -30,6 +30,9 @@ const OVERLOAD_DECAY := 6.0     # 임계치 아래일 때 초당 감소
 const MELTDOWN_EXIT := 60.0     # 상한 연출 해제 지점 (히스테리시스)
 const HITSTOP_OFF_AT := 50.0    # 게이지가 이만큼 차면 히트스톱 생략
 
+const REACT_FX_GAP := 0.06     # 반응 그림의 최소 간격. 그 사이 적중은 일반 적중 그림
+const PLASMA_RADIUS := 22.0
+const SHATTER_RADIUS := 28.0
 const CRIT_COLOR := Color(1.0, 0.95, 0.46)
 const CHAIN_POPUP := Color(1.0, 0.9, 0.0)
 const CHAIN_COLOR := Color("ffffff")    # 번개 팔레트 코어색 (매 연쇄마다 배열을 만들지 않도록 상수)
@@ -123,6 +126,8 @@ var _buf_depth := 0
 var _chain_ex := {}
 var _bounds := Rect2()   # 투사체 소멸 경계 (아레나 + 32px), 매 프레임 grow 계산 제거
 var _reaction_popup_t := 0.0
+var _react_fx_t := 0.0
+var _hit_alt := 0 # 이중 원소: 적중 그림을 두 원소가 번갈아 쓴다
 var _rr := 0 # 풀이 가득 찼을 때 회수할 슬롯 (라운드로빈 = 가장 오래 전에 재사용된 슬롯)
 
 func _ready() -> void:
@@ -219,6 +224,7 @@ func _physics_step(delta: float) -> void:
 	_trigger_budget = MAX_TRIGGER_CASTS_PER_FRAME
 	_bounds = arena_rect.grow(32.0)
 	_reaction_popup_t = maxf(0.0, _reaction_popup_t - delta)
+	_react_fx_t = maxf(0.0, _react_fx_t - delta)
 	_tick_overload(delta)
 	if player == null or player.dead:
 		_update_objects(delta)
@@ -355,7 +361,7 @@ func _spawn_area(kind: int, spell: Dictionary, tex: Texture2D, at: Vector2, dept
 func _wave(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int) -> void:
 	# 파동: 전방 부채꼴 즉발 피해. 오브젝트 대신 밀려나가는 이펙트만 남긴다.
 	var r: float = float(spell["radius"])
-	vfx.wave(origin, dir, spell["elements"][0], r)
+	vfx.wave(origin, dir, spell["elements"][0], r, _second_element(spell))
 	_spawn_counter += 1
 	var targets := _take_buf()
 	enemies.query_circle(origin, r, targets)
@@ -523,7 +529,7 @@ func _update_projectile(o: SpellObj, delta: float) -> void:
 
 func _explode(o: SpellObj, spell: Dictionary, at: Vector2, dir: Vector2) -> void:
 	var r: float = spell["radius"]
-	vfx.boom(at, spell["elements"][0], r)
+	vfx.boom(at, spell["elements"][0], r, _second_element(spell))
 	var targets := _take_buf()
 	enemies.query_circle(at, r, targets)
 	var depth := o.depth
@@ -607,7 +613,13 @@ func _hit(spell: Dictionary, en: EnemyManager.Enemy, dmg: float, dir: Vector2, d
 	var pal := PixelEffectGenerator.palette_for(elements, 0)
 	counters["hits"] += 1
 	popups.spawn(pos + Vector2(0, -8), dealt, CRIT_COLOR if crit else pal[1], crit, false, killed)
-	vfx.hit(pos, elements[0], pal, crit)
+	if reaction != "NONE" and _react_fx_t <= 0.0:
+		_react_fx_t = REACT_FX_GAP
+		var react_r := SHATTER_RADIUS if reaction == "SHATTER" else (PLASMA_RADIUS if reaction == "PLASMA" else 16.0)
+		vfx.react(pos, reaction, pal, react_r)
+	else:
+		_hit_alt ^= 1
+		vfx.hit(pos, elements[_hit_alt if elements.size() > 1 else 0], pal, crit)
 	# 히트스톱: 치명타·파쇄만 (자잘한 적중마다 멈추면 끊김처럼 느껴진다). 최소 간격은 HitStop이 지킨다.
 	if crit:
 		HitStop.request(HitStop.CRIT)
@@ -633,6 +645,10 @@ func _hit(spell: Dictionary, en: EnemyManager.Enemy, dmg: float, dir: Vector2, d
 	if killed:
 		_run_triggers(spell, "kill", pos, dir, depth)
 
+static func _second_element(spell: Dictionary) -> int:
+	var elements: Array = spell["elements"]
+	return elements[1] if elements.size() > 1 else -1
+
 func _apply_reaction_extras(reaction: String, pos: Vector2, dmg: float, en: EnemyManager.Enemy) -> void:
 	if reaction == "NONE":
 		return
@@ -646,10 +662,9 @@ func _apply_reaction_extras(reaction: String, pos: Vector2, dmg: float, en: Enem
 	match reaction:
 		"PLASMA":
 			# 프로토타입 임시 반응: 적중 지점 작은 폭발
-			vfx.boom(pos, E.LIGHTNING, 22.0)
-			_area_damage(pos, 22.0, dmg * 0.5, en)
+			_area_damage(pos, PLASMA_RADIUS, dmg * 0.5, en)
 		"SHATTER":
-			_area_damage(pos, 28.0, dmg * 0.3, en)
+			_area_damage(pos, SHATTER_RADIUS, dmg * 0.3, en)
 
 func _area_damage(pos: Vector2, r: float, dmg: float, skip: EnemyManager.Enemy) -> void:
 	var targets := _take_buf()

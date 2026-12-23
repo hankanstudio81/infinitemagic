@@ -147,6 +147,8 @@ var _bolt_tex: Array[Texture2D] = []
 const SHOT_LOOKS := ["venom", "spark", "gale", "soul", "spike", "crystal", "shadow", "frost", "rune", "hellfire"]
 var _look_tex := {}
 var _shots_drawn := false
+const SHOT_Z := 4 # 내 마법(1)·캐릭터(2)·이펙트(3)보다 위: 피해야 할 탄이 가려지지 않게
+var _shot_layer: Node2D
 # apply_hit 결과: 적중마다 Dictionary를 새로 만들지 않고 재사용 (호출 직후 값을 읽을 것)
 var _res := {"damage": 0.0, "killed": false, "reaction": "NONE", "crit": false}
 
@@ -163,6 +165,10 @@ func _ready() -> void:
 		for r in range(3):
 			_textures[t * 3 + r] = _anims[t].frames[r * _anims[t].total] if _anims[t] else _bake_enemy_texture(t, r)
 	_build_shot_textures()
+	_shot_layer = Node2D.new()
+	_shot_layer.z_index = SHOT_Z
+	_shot_layer.draw.connect(_draw_shots)
+	add_child(_shot_layer)
 	_shot_pos.resize(MAX_SHOTS)
 	_shot_vel.resize(MAX_SHOTS)
 	_shot_life.resize(MAX_SHOTS)
@@ -204,7 +210,7 @@ func reset() -> void:
 			_release(en)
 	_clear_grid()
 	_shot_n = 0
-	queue_redraw()
+	_shot_layer.queue_redraw()
 
 # 화면 모드가 바뀌어 아레나 크기가 달라질 때: 적을 비우고 격자를 새 크기로 다시 만든다
 func set_arena(rect: Rect2) -> void:
@@ -810,7 +816,7 @@ func _update_shots(delta: float) -> void:
 	if _shot_n == 0:
 		if _shots_drawn:
 			_shots_drawn = false
-			queue_redraw()
+			_shot_layer.queue_redraw()
 		return
 	var ppos := player.global_position if player else Vector2.INF
 	var pr := player.radius if player else 0.0
@@ -836,12 +842,12 @@ func _update_shots(delta: float) -> void:
 			continue
 		i += 1
 	_shots_drawn = true
-	queue_redraw()
+	_shot_layer.queue_redraw()
 
 func shot_count() -> int:
 	return _shot_n
 
-func _draw() -> void:
+func _draw_shots() -> void:
 	for i in range(_shot_n):
 		var t: Texture2D = _shot_tex[i]
-		draw_texture(t, (_shot_pos[i] - t.get_size() * 0.5).round())
+		_shot_layer.draw_texture(t, (_shot_pos[i] - t.get_size() * 0.5).round())

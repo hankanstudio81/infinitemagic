@@ -146,13 +146,19 @@ static func get_spirit(compiled_spell: Dictionary) -> ImageTexture:
 static func _wave_icon(compiled_spell: Dictionary, size: int) -> ImageTexture:
 	var sheet := VfxPool.SHEET.get_image()
 	sheet.convert(Image.FORMAT_RGBA8)
-	var cell := _element_at(compiled_spell.get("elements", []), 0) * VfxPool.WAVE_FRAMES
-	var at := Vector2i(VfxPool.WAVE_ORIGIN) + Vector2i(cell % VfxPool.WAVE_COLS, cell / VfxPool.WAVE_COLS) * Vector2i(VfxPool.WAVE_CELL)
-	var half := sheet.get_region(Rect2i(at + Vector2i(0, 20), Vector2i(20, 16)))
+	var elements: Array = compiled_spell.get("elements", [])
 	var one := Image.create(20, 32, false, Image.FORMAT_RGBA8)
-	one.blit_rect(half, Rect2i(0, 0, 20, 16), Vector2i.ZERO)
-	half.flip_y()
-	one.blit_rect(half, Rect2i(0, 0, 20, 16), Vector2i(0, 16))
+	for k in range(mini(elements.size(), 2)):
+		var cell := _element_at(elements, k) * VfxPool.WAVE_FRAMES
+		var at := Vector2i(VfxPool.WAVE_ORIGIN) + Vector2i(cell % VfxPool.WAVE_COLS, cell / VfxPool.WAVE_COLS) * Vector2i(VfxPool.WAVE_CELL)
+		var half := sheet.get_region(Rect2i(at + Vector2i(0, 20), Vector2i(20, 16)))
+		var sz := Vector2i(20, 16)
+		if k == 1: # 둘째 원소는 안쪽에 작게 (전투 중 파동과 같은 모양)
+			sz = Vector2i(Vector2(sz) * VfxPool.DUAL_WAVE_SCALE)
+			half.resize(sz.x, sz.y, Image.INTERPOLATE_NEAREST)
+		one.blend_rect(half, Rect2i(Vector2i.ZERO, sz), Vector2i(0, 16 - sz.y))
+		half.flip_y()
+		one.blend_rect(half, Rect2i(Vector2i.ZERO, sz), Vector2i(0, 16))
 	var evo := int(compiled_spell.get("evolution", 0))
 	if evo > 0:
 		_evolve_outline(one, palette_for(compiled_spell.get("elements", []), 0), evo)

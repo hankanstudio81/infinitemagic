@@ -30,6 +30,13 @@ const WAVE_COLS := 7
 const WAVE_FRAMES := 4
 const WAVE_LIFE := 0.24
 const WAVE_SNAP := PI / 16.0
+const DUAL_WAVE_SCALE := 0.62 # 이중 원소 파동: 둘째 원소가 안쪽에서 한 겹 더 따라 나간다
+const REACT_ORIGIN := Vector2(0, 448) # 원소 반응: 32x32 3장씩, 한 줄에 9칸
+const REACT_SIZE := 32.0
+const REACT_COLS := 9
+const REACT_FRAMES := 3
+const REACT_LIFE := 0.27
+const REACTIONS := {"STEAM": 0, "SHATTER": 1, "FIRESTORM": 2, "LAVA": 3, "THUNDERCLOUD": 4, "PLASMA": 5, "EROSION": 6}
 const SRC_RING := Rect2(0, 288, 16, 16)
 const SRC_SOFT := Rect2(17, 288, 16, 16)
 const SRC_SLASH := Rect2(34, 288, 24, 3)
@@ -55,6 +62,7 @@ class Fx:
 	var frames := 1
 	var frame := 0
 	var cell := 0         # 파동: 시트의 첫 칸 번호
+	var el2 := -1         # 이중 원소의 둘째 원소 (폭발·파동에 겹쳐 그린다, 자리는 하나만 쓴다)
 
 class LineFx:
 	var active := false
@@ -126,6 +134,12 @@ func clear_all() -> void:
 		if l.active:
 			l.active = false
 			active_lines -= 1
+	# 그리기 목록도 비운다: 멈춘 동안 다시 그려지면 반납된 효과를 그리게 된다
+	_add_n = 0
+	_anim_n = 0
+	_half_n = 0
+	queue_redraw()
+	_bodies.queue_redraw()
 
 func _acquire() -> Fx:
 	if not _free_idx.is_empty():
@@ -142,6 +156,7 @@ func _activate(f: Fx) -> Fx:
 	f.rot = 0.0
 	f.spin = 0.0
 	f.alpha = 1.0
+	f.el2 = -1
 	active_sprites += 1
 	spawned_this_second += 1
 	return f
@@ -168,13 +183,14 @@ func _emit(kind: int, tex: Texture2D, src: Rect2, pos: Vector2, color: Color, li
 	return f
 
 # 원소 이펙트 프레임 재생 (일반 블렌드, 투명도 변화 없음)
-func _play(anim: int, element: int, pos: Vector2, scale_mult := 1.0) -> void:
+func _play(anim: int, element: int, pos: Vector2, scale_mult := 1.0) -> Fx:
 	var sz := ANIM_SIZE[anim]
 	var at := ANIM_ORIGIN[anim]
 	at.y += element * ROW_H
 	var f := _emit(Kind.ANIM, SHEET, Rect2(at, Vector2(sz, sz)), pos.round(), Color.WHITE, ANIM_LIFE[anim], scale_mult, scale_mult)
 	f.frames = ANIM_FRAMES[anim]
 	f.frame = 0
+	return f
 
 # 풀이 80% 이상 차면 파편 같은 장식용 효과는 생략한다 (링/플래시 같은 핵심 타격감은 유지)
 func _busy() -> bool:
@@ -182,23 +198,38 @@ func _busy() -> bool:
 
 func hit(pos: Vector2, element: int, pal: Array, big := false) -> void:
 	_play(Anim.HIT, element, pos, 1.5 if big else 1.0)
+	_hit_shards(pos, pal, big)
+
+func _hit_shards(pos: Vector2, pal: Array, big: bool) -> void:
 	if _busy():
 		return
 	for i in range(2 if not big else 4):
 		var a := randf() * TAU
 		_emit(Kind.SHARD, SHEET, SRC_DOT, pos, pal[0], randf_range(0.12, 0.22), 1.0, 0.5, Vector2.from_angle(a) * randf_range(60.0, 140.0))
 
-func boom(pos: Vector2, element: int, radius: float) -> void:
-	_play(Anim.BOOM, element, pos, radius / BOOM_RADIUS)
+# 원소 반응: 적중 효과를 대신한다 (개수가 늘지 않게). radius = 그림이 덮을 반경
+func react(pos: Vector2, reaction: String, pal: Array, radius := 16.0) -> void:
+	var cell: int = REACTIONS[reaction] * REACT_FRAMES
+	var s := radius * 2.0 / REACT_SIZE
+	# 칸이 한 줄 안에서 이어지므로(9칸 = 3종) 일반 프레임 재생과 같은 방식으로 넘긴다
+	var at := REACT_ORIGIN + Vector2(cell % REACT_COLS, cell / REACT_COLS) * REACT_SIZE
+	var f := _emit(Kind.ANIM, SHEET, Rect2(at, Vector2(REACT_SIZE, REACT_SIZE)), pos.round(), Color.WHITE, REACT_LIFE, s, s)
+	f.frames = REACT_FRAMES
+	f.frame = 0
+	_hit_shards(pos, pal, false)
+
+func boom(pos: Vector2, element: int, radius: float, element2 := -1) -> void:
+	_play(Anim.BOOM, element, pos, radius / BOOM_RADIUS).el2 = element2
 
 # 파동: 시전 위치에서 부채꼴로 밀려나간다
-func wave(pos: Vector2, dir: Vector2, element: int, radius: float) -> void:
+func wave(pos: Vector2, dir: Vector2, element: int, radius: float, element2 := -1) -> void:
 	var s := radius / WAVE_CELL.x
 	var f := _emit(Kind.WAVE, SHEET, Rect2(WAVE_ORIGIN, WAVE_CELL), pos.round(), Color.WHITE, WAVE_LIFE, s, s)
 	f.rot = snappedf(dir.angle(), WAVE_SNAP)
 	f.frames = WAVE_FRAMES
 	f.frame = 0
 	f.cell = element * WAVE_FRAMES
+	f.el2 = element2
 
 # 발사 빛·소멸은 장식이라 풀이 붐비면 생략한다
 func cast(pos: Vector2, element: int) -> void:
@@ -368,13 +399,21 @@ func _draw_bodies() -> void:
 		var size := f.src.size * f.scale
 		var src := f.src
 		if f.kind == Kind.WAVE:
-			var cell := f.cell + f.frame
-			src.position += Vector2(cell % WAVE_COLS, cell / WAVE_COLS) * WAVE_CELL
 			_bodies.draw_set_transform(f.pos, f.rot)
-			_bodies.draw_texture_rect_region(SHEET, Rect2(0.0, -size.y, size.x, size.y), src)
-			_bodies.draw_texture_rect_region(SHEET, Rect2(0.0, 0.0, size.x, -size.y), src) # 아래쪽 절반 = 뒤집기
+			_draw_wave(f.cell + f.frame, size)
+			if f.el2 >= 0:
+				_draw_wave(f.el2 * WAVE_FRAMES + f.frame, size * DUAL_WAVE_SCALE)
 			_bodies.draw_set_transform(Vector2.ZERO)
 			continue
 		src.position.x += f.frame * src.size.x
 		_bodies.draw_texture_rect_region(SHEET, Rect2(f.pos - size * 0.5, size), src)
+		if f.el2 >= 0: # 폭발 안쪽에 둘째 원소의 절반 크기 터짐 (적중 그림 재사용)
+			var sz2 := ANIM_SIZE[Anim.HIT]
+			var at2 := ANIM_ORIGIN[Anim.HIT] + Vector2(f.frame * sz2, f.el2 * ROW_H)
+			_bodies.draw_texture_rect_region(SHEET, Rect2(f.pos - size * 0.25, size * 0.5), Rect2(at2, Vector2(sz2, sz2)))
 	_body_us = Time.get_ticks_usec() - t0
+
+func _draw_wave(cell: int, size: Vector2) -> void:
+	var src := Rect2(WAVE_ORIGIN + Vector2(cell % WAVE_COLS, cell / WAVE_COLS) * WAVE_CELL, WAVE_CELL)
+	_bodies.draw_texture_rect_region(SHEET, Rect2(0.0, -size.y, size.x, size.y), src)
+	_bodies.draw_texture_rect_region(SHEET, Rect2(0.0, 0.0, size.x, -size.y), src) # 아래쪽 절반 = 뒤집기

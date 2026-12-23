@@ -1,7 +1,8 @@
-# 플레이어 주문 이펙트 시트 생성기 → assets/sprites/fx/spell_fx.png (288x448)
+# 플레이어 주문 이펙트 시트 생성기 → assets/sprites/fx/spell_fx.png (288x544)
 # 원소마다 48px 높이 한 줄: 폭발 48x48 4장 | 적중 24x24 4장, 그 아래 발사 16x16 3장 + 소멸 16x16 3장.
 # 맨 아래 16px 줄: 색을 곱해 쓰는 흰 그림 (링 16, 빛 16, 베기 24x3, 점 2x2).
 # 그 아래: 파동 40x36 원소별 4장 (한 줄에 7칸). 위쪽 절반만 두고 그릴 때 아래로 뒤집는다. 왼쪽 아래 = 시전 위치.
+# 맨 아래: 원소 반응 32x32 3장씩, 한 줄에 9칸 (증기 파쇄 화염폭풍 용암 뇌운 플라즈마 잠식).
 # 난수 없이 공식만 쓴다. 색은 원소 3색 + 흰색. 실행: python art/fx/spell_fx.py
 import math, os, sys
 from PIL import Image
@@ -197,8 +198,74 @@ def wave(e, f):
             if k: px[(x, y)] = k
     return px
 
+# 반응 색: 두 원소의 색만 쓴다 (불 f/F/r, 얼음 i/I/b, 번개 y/v, 대지 e/E/d, 바람 g/G/t, 그림자 s/S/k)
+RC = dict(zip("fFriIbyWveEdgGtsSk", [c for p in PAL for c in p]))
+def ell(px, x0, y0, rx, ry, top, mid, low):
+    for y in range(32):
+        for x in range(32):
+            u, v = (x - x0) / rx, (y - y0) / ry
+            if u * u + v * v < .97: px[(x, y)] = top if v < -.25 and u < .45 else low if v > .5 else mid
+
+def remap(px, m): return {k: m.get(v, v) for k, v in px.items()}
+
+def react(n, f):
+    px = {}
+    if n == 0:      # 증기: 김 덩어리가 피어오르며 갈라진다
+        if f == 0: dots(px, 32, 6, 8, 3, "f", .3); ell(px, 16, 18, 8, 6, "W", "I", "i")
+        if f == 1: ell(px, 9, 18, 6, 5, "W", "I", "i"); ell(px, 23, 17, 6, 5, "W", "I", "i"); ell(px, 16, 12, 8, 7, "W", "I", "i")
+        if f == 2: ell(px, 6, 13, 4, 3.4, "I", "i", "b"); ell(px, 25, 11, 4.4, 3.6, "I", "i", "b"); ell(px, 15, 5, 5, 4, "W", "I", "i"); ell(px, 17, 19, 2.6, 2, "I", "i", "i")
+    elif n == 1:    # 파쇄: 얼음이 번개 금을 따라 깨진다
+        if f == 0:
+            disc(px, 32, 11, [(.8, "i"), (1, "b")], .05, 6)
+            for i in range(5): bolt(px, 32, i * TAU / 5 + .3, 0, 12, 1.6, "y", "W")
+        if f == 1:
+            for i in range(8): spike(px, 32, i * TAU / 8 + .2, 5, 15.5 if i % 2 else 12, 2.4, "I", "i")
+            for i in range(4): bolt(px, 32, i * TAU / 4 + .6, 2, 11, 1.4, "y", "")
+        if f == 2:
+            for i in range(8): spike(px, 32, i * TAU / 8 + .2, 11, 15.5, 1.5, "I" if i % 2 else "i", "b")
+            dots(px, 32, 5, 7, 1, "y", .4)
+    elif n == 2:    # 화염 폭풍: 불길이 소용돌이친다
+        s = [(1, 9, 3.4), (2, 13, 3.0), (7, 15, 2.2)][f]
+        swirl(px, 32, *s, f * 1.0, (3, 3.4, 2)[f], 4)
+        px = remap(px, {"-": "r", "#": "f", "+": "F"})
+        if f: dots(px, 32, 5, 13, 1, "G", f * .7)
+    elif n == 3:    # 용암: 굳은 껍질 사이로 쇳물이 솟는다
+        if f < 2:
+            ell(px, 16, 20, (10, 14)[f], (5, 7)[f], "f", "f", "r")
+            for i in range(6):
+                a = i * TAU / 6 + .3; ell(px, 16 + math.cos(a) * (7, 10)[f], 20 + math.sin(a) * (3, 4.6)[f], 2.6, 1.7, "e", "d", "d")
+            ell(px, 16, (17, 19)[f], (3, 5)[f], (3, 2)[f], "W", "F", "f")
+        if f == 1:
+            for x, y in ((8, 9), (16, 4), (23, 8)): ell(px, x, y, 2.4, 2.8, "F", "f", "r")
+        if f == 2:
+            for x, y in ((5, 15), (13, 23), (21, 24), (27, 16), (16, 14)): ell(px, x, y, 2.6, 1.8, "f", "r", "d")
+            dots(px, 32, 5, 11, 1, "F", .8)
+    elif n == 4:    # 뇌운: 구름에서 벼락이 떨어진다
+        up = (0, 0, 1)[f]
+        for x, y, a, b in ((9, 9, 6, 4.4), (22, 9, 6.4, 4.6), (16, 6, 7, 5)): ell(px, x, y - up, a - f * .5, b - f * .5, "G", "t", "v")
+        if f == 0: dots(px, 32, 3, 5, 1, "y", .5)
+        if f == 1:
+            line(px, [(17, 12), (12, 19), (18, 20), (13, 30)], "y", 3, 32, 32); line(px, [(17, 12), (12, 19), (18, 20), (13, 30)], "W", 1, 32, 32)
+            for q in ([(13, 30), (6, 27)], [(13, 30), (21, 28)]): line(px, q, "y", 1, 32, 32)
+        if f == 2:
+            for q in ([(16, 14), (13, 18)], [(17, 21), (14, 26)], [(13, 30), (7, 29)], [(15, 30), (22, 29)]): line(px, q, "v", 1, 32, 32)
+    elif n == 5:    # 플라즈마: 흰 핵을 불과 번개가 감싼다
+        if f == 0: disc(px, 32, 8, [(.55, "W"), (.8, "y"), (1, "f")], .08, 5)
+        if f == 1:
+            disc(px, 32, 12.5, [(.36, "W"), (.56, "y"), (.86, "f"), (1, "r")], .07, 6, 1)
+            for i in range(6): bolt(px, 32, i * TAU / 6 + .2, 7, 15.5, 1.8, "y", "W")
+        if f == 2:
+            disc(px, 32, 13.5, [(.82, "f"), (1, "r")], .1, 7, 2, .7)
+            for i in range(6): bolt(px, 32, i * TAU / 6 + .7, 9, 15.5, 1.4, "v" if i % 2 else "y", "")
+    else:           # 잠식: 그림자가 안으로 말려들어 생명을 빨아들인다
+        s = [(9, 15.5, -2.2), (4, 13, -2.8), (1, 8, -3.2)][f]
+        swirl(px, 32, *s, 1 - f * .8, (2, 3, 2.6)[f], 3)
+        px = remap(px, {"-": "k", "#": "s", "+": "S", "W": "S"})
+        if f: disc(px, 32, (0, 3.4, 5)[f], [(.5, "W" if f == 2 else "k"), (1, "S" if f == 2 else "s")])
+    return px
+
 def build():
-    im = Image.new("RGBA", (288, 448))
+    im = Image.new("RGBA", (288, 544))
     def blit(px, m, ox, oy):
         for (x, y), k in px.items(): im.putpixel((ox + x, oy + y), tuple(bytes.fromhex(m[k])) + (255,))
     for e in range(6):
@@ -222,6 +289,8 @@ def build():
     for i in range(24):
         m = dict(zip("#+-", PAL[i // 4])); m["W"] = "ffffff"
         blit(wave(i // 4, i % 4), m, i % 7 * WR, 304 + i // 7 * 36)
+    for i in range(21):
+        blit(react(i // 3, i % 3), RC, i % 9 * 32, 448 + i // 9 * 32)
     return im
 
 if __name__ == "__main__":

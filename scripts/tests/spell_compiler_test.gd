@@ -220,6 +220,15 @@ func _check_shots() -> void:
 	var mono := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [E.FIRE], "form": F.ARROW}))
 	var dual := PixelEffectGenerator.get_shot(SpellCompiler.compile({"elements": [E.FIRE, E.ICE], "form": F.ARROW}))
 	_expect(mono.get_image().get_data() != dual.get_image().get_data(), "이중 원소는 꼬리 색이 다름")
+	for form in [F.ARROW, F.ORB, F.SUMMON, F.ZONE, F.WAVE]:
+		var looks := {}
+		for rank: int in [0, SpellCompiler.EVOLVE_STARS[0], SpellCompiler.EVOLVE_STARS[1]]:
+			var c := SpellCompiler.compile({"elements": [E.FIRE], "form": form, "el_rank": rank})
+			looks[hash(PixelEffectGenerator.get_or_bake(c, 32).get_image().get_data())] = true
+		_expect(looks.size() == 3, "진화 0·1·2단계 외곽선이 서로 다름 (%s)" % F.keys()[form])
+	var wave1 := PixelEffectGenerator.get_or_bake(SpellCompiler.compile({"elements": [E.FIRE], "form": F.WAVE}), 32)
+	var wave2 := PixelEffectGenerator.get_or_bake(SpellCompiler.compile({"elements": [E.FIRE, E.ICE], "form": F.WAVE}), 32)
+	_expect(wave1.get_image().get_data() != wave2.get_image().get_data(), "이중 원소 파동 아이콘은 둘째 원소가 보임")
 
 # 장판·오라는 실제 반경 크기로 굽고, 오라는 안쪽이 거의 비어 있다. 정령은 원소마다 두 장.
 func _check_areas() -> void:

@@ -1,33 +1,62 @@
 # vfx_pool.gd
-# 타격 스파크 / 처치 파열 / 픽셀 파편 / 폭발 플래시 / 연쇄 번개선을 풀링해서 재사용한다.
+# 발사·적중·폭발·소멸 / 처치 파열 / 픽셀 파편 / 연쇄 번개선을 풀링해서 재사용한다.
+# 그리기: 이펙트마다 노드를 두지 않는다. 스프라이트 노드는 색·투명도가 제각각이면 하나씩 따로 그려지지만
+#   (Compatibility 렌더러), 한 노드의 _draw에서 같은 시트로 그리면 한 번에 묶인다.
+#   - 이 노드: 가산 블렌드 (링·빛·파편·베기선·번개선)
+#   - _bodies: 일반 블렌드 (원소 이펙트 프레임, 두 동강 난 몸통)
 # 상한(MAX_SPRITES, MAX_LINES)을 넘으면 가장 오래된 효과를 즉시 회수해 재사용한다.
 class_name VfxPool
 extends Node2D
 
 const MAX_SPRITES := 220
 const MAX_LINES := 48
+const LINE_SEGS := 5
+const LINE_WIDTH := 1.5
 
-enum Kind { SPARK, BURST, SHARD, FLASH, HALF, SLASH }
+enum Kind { SPARK, BURST, SHARD, FLASH, HALF, SLASH, ANIM }
+enum Anim { BOOM, HIT, CAST, FIZZLE }
+
+# 시트: art/fx/spell_fx.py. 원소마다 48px 한 줄, 맨 아래 줄은 색을 곱해 쓰는 흰 그림
+const SHEET: Texture2D = preload("res://assets/sprites/fx/spell_fx.png")
+const ROW_H := 48
+const ANIM_ORIGIN: Array[Vector2] = [Vector2(0, 0), Vector2(192, 0), Vector2(192, 24), Vector2(240, 24)]
+const ANIM_SIZE: PackedFloat32Array = [48.0, 24.0, 16.0, 16.0]
+const ANIM_FRAMES: PackedInt32Array = [4, 4, 3, 3]
+const ANIM_LIFE: PackedFloat32Array = [0.24, 0.18, 0.12, 0.15]
+const BOOM_RADIUS := 24.0 # 폭발 그림의 반지름. 판정 반경에 맞춰 확대한다 (0.3초 이하라 비정수 허용)
+const SRC_RING := Rect2(0, 288, 16, 16)
+const SRC_SOFT := Rect2(17, 288, 16, 16)
+const SRC_SLASH := Rect2(34, 288, 24, 3)
+const SRC_DOT := Rect2(61, 289, 2, 2)
 
 class Fx:
 	var idx := 0
 	var active := false
 	var kind := 0
-	var sprite: Sprite2D
+	var tex: Texture2D
+	var src := Rect2()
+	var pos := Vector2.ZERO
+	var rot := 0.0
+	var scale := 1.0
+	var color := Color.WHITE
+	var alpha := 1.0      # 시작 투명도에 곱하는 값
 	var vel := Vector2.ZERO
 	var life := 0.0
 	var max_life := 1.0
 	var scale_from := 1.0
 	var scale_to := 1.0
-	var order := 0
 	var spin := 0.0
+	var frames := 1
+	var frame := 0
 
 class LineFx:
 	var active := false
-	var line: Line2D
+	var color := Color.WHITE
+	var pts := PackedVector2Array()
+	var ang := PackedFloat32Array()
+	var length := PackedFloat32Array()
 	var life := 0.0
 	var max_life := 0.12
-	var order := 0
 
 var active_sprites := 0
 var active_lines := 0
@@ -39,40 +68,44 @@ var slices := 0   # 두 동강 연출 횟수 (테스트용)
 var _fx: Array[Fx] = []
 var _free_idx: Array[int] = []
 var _lines: Array[LineFx] = []
-var _order := 0
-var _tex_ring: ImageTexture
-var _tex_dot: ImageTexture
-var _tex_soft: ImageTexture
-var _tex_slash: ImageTexture
-var _add_mat: CanvasItemMaterial
+var _bodies: Node2D
 var _shake_cb: Callable
 var _rr := 0
 var _line_rr := 0
-var last_us := 0
+# 이번 프레임에 그릴 목록 (크기 고정, 앞에서부터 개수만큼 유효)
+var _adds: Array[Fx] = []
+var _anims: Array[Fx] = []
+var _halves: Array[Fx] = []
+var _add_n := 0
+var _anim_n := 0
+var _half_n := 0
+var _drawn := false
+var _bodies_drawn := false
+var last_us := 0  # 갱신 + 직전 그리기 시간
+var _draw_us := 0
+var _body_us := 0
 
 func _ready() -> void:
-	_tex_ring = _bake_ring(16)
-	_tex_dot = _bake_dot()
-	_tex_soft = _bake_soft(16)
-	_tex_slash = _bake_slash()
-	_add_mat = CanvasItemMaterial.new()
-	_add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	material = add_mat
+	_bodies = Node2D.new()
+	_bodies.show_behind_parent = true
+	_bodies.draw.connect(_draw_bodies)
+	add_child(_bodies)
 	for i in range(MAX_SPRITES):
 		var f := Fx.new()
 		f.idx = i
 		_free_idx.append(MAX_SPRITES - 1 - i)
-		f.sprite = Sprite2D.new()
-		f.sprite.visible = false
-		f.sprite.material = _add_mat
-		add_child(f.sprite)
 		_fx.append(f)
+	_adds.resize(MAX_SPRITES)
+	_anims.resize(MAX_SPRITES)
+	_halves.resize(MAX_SPRITES)
 	for i in range(MAX_LINES):
 		var l := LineFx.new()
-		l.line = Line2D.new()
-		l.line.width = 1.5
-		l.line.visible = false
-		l.line.material = _add_mat
-		add_child(l.line)
+		l.pts.resize(LINE_SEGS + 1)
+		l.ang.resize(LINE_SEGS)
+		l.length.resize(LINE_SEGS)
 		_lines.append(l)
 
 func set_shake_callback(cb: Callable) -> void:
@@ -85,7 +118,6 @@ func clear_all() -> void:
 	for l in _lines:
 		if l.active:
 			l.active = false
-			l.line.visible = false
 			active_lines -= 1
 
 func _acquire() -> Fx:
@@ -99,31 +131,28 @@ func _acquire() -> Fx:
 	return _activate(oldest)
 
 func _activate(f: Fx) -> Fx:
-	_order += 1
-	f.order = _order
 	f.active = true
-	f.sprite.visible = true
-	f.sprite.rotation = 0.0
-	f.sprite.region_enabled = false
-	f.sprite.material = _add_mat
+	f.rot = 0.0
 	f.spin = 0.0
+	f.alpha = 1.0
 	active_sprites += 1
 	spawned_this_second += 1
 	return f
 
 func _free_fx(f: Fx) -> void:
 	f.active = false
-	f.sprite.visible = false
+	f.tex = null
 	active_sprites -= 1
 	_free_idx.append(f.idx)
 
-func _emit(kind: int, tex: Texture2D, pos: Vector2, color: Color, life: float, s0: float, s1: float, vel := Vector2.ZERO) -> Fx:
+func _emit(kind: int, tex: Texture2D, src: Rect2, pos: Vector2, color: Color, life: float, s0: float, s1: float, vel := Vector2.ZERO) -> Fx:
 	var f := _acquire()
 	f.kind = kind
-	f.sprite.texture = tex
-	f.sprite.position = pos
-	f.sprite.modulate = color
-	f.sprite.scale = Vector2.ONE * s0
+	f.tex = tex
+	f.src = src
+	f.pos = pos
+	f.color = color
+	f.scale = s0
 	f.vel = vel
 	f.life = life
 	f.max_life = life
@@ -131,33 +160,54 @@ func _emit(kind: int, tex: Texture2D, pos: Vector2, color: Color, life: float, s
 	f.scale_to = s1
 	return f
 
+# 원소 이펙트 프레임 재생 (일반 블렌드, 투명도 변화 없음)
+func _play(anim: int, element: int, pos: Vector2, scale_mult := 1.0) -> void:
+	var sz := ANIM_SIZE[anim]
+	var at := ANIM_ORIGIN[anim]
+	at.y += element * ROW_H
+	var f := _emit(Kind.ANIM, SHEET, Rect2(at, Vector2(sz, sz)), pos.round(), Color.WHITE, ANIM_LIFE[anim], scale_mult, scale_mult)
+	f.frames = ANIM_FRAMES[anim]
+	f.frame = 0
+
 # 풀이 80% 이상 차면 파편 같은 장식용 효과는 생략한다 (링/플래시 같은 핵심 타격감은 유지)
 func _busy() -> bool:
 	return lite or active_sprites >= int(MAX_SPRITES * 0.8)
 
-func spark(pos: Vector2, pal: Array, big := false) -> void:
-	_emit(Kind.SPARK, _tex_ring, pos, pal[1], 0.14, 0.3, 1.1 if big else 0.75)
+func hit(pos: Vector2, element: int, pal: Array, big := false) -> void:
+	_play(Anim.HIT, element, pos, 1.5 if big else 1.0)
 	if _busy():
 		return
 	for i in range(2 if not big else 4):
 		var a := randf() * TAU
-		_emit(Kind.SHARD, _tex_dot, pos, pal[0], randf_range(0.12, 0.22), 1.0, 0.5, Vector2.from_angle(a) * randf_range(60.0, 140.0))
+		_emit(Kind.SHARD, SHEET, SRC_DOT, pos, pal[0], randf_range(0.12, 0.22), 1.0, 0.5, Vector2.from_angle(a) * randf_range(60.0, 140.0))
+
+func boom(pos: Vector2, element: int, radius: float) -> void:
+	_play(Anim.BOOM, element, pos, radius / BOOM_RADIUS)
+
+# 발사 빛·소멸은 장식이라 풀이 붐비면 생략한다
+func cast(pos: Vector2, element: int) -> void:
+	if not _busy():
+		_play(Anim.CAST, element, pos)
+
+func fizzle(pos: Vector2, element: int) -> void:
+	if not _busy():
+		_play(Anim.FIZZLE, element, pos)
 
 func kill_burst(pos: Vector2, pal: Array, dir: Vector2, power := 1.0, body: Texture2D = null) -> void:
 	# '썰리는' 느낌: 베는 선 + 두 동강 난 몸통 + 큰 링 + 순간 플래시 + 타격 방향으로 쏟아지는 파편
 	var cut := randf_range(-0.35, 0.35) # 거의 수평으로 베인다 (몸통 위/아래 반쪽과 맞춘다)
-	var sl := _emit(Kind.SLASH, _tex_slash, pos, Color(1, 1, 1, 1), 0.09, 0.8 * power, 1.7 * power)
-	sl.sprite.rotation = cut
+	var sl := _emit(Kind.SLASH, SHEET, SRC_SLASH, pos, Color(1, 1, 1, 1), 0.09, 0.8 * power, 1.7 * power)
+	sl.rot = cut
 	if body and not _busy():
 		_slice(pos, body, dir, cut, power)
-	_emit(Kind.FLASH, _tex_soft, pos, Color(pal[1], 0.9), 0.1, 1.2 * power, 1.8 * power)
-	_emit(Kind.BURST, _tex_ring, pos, pal[0], 0.28, 0.5, 2.0 * power)
+	_emit(Kind.FLASH, SHEET, SRC_SOFT, pos, Color(pal[1], 0.9), 0.1, 1.2 * power, 1.8 * power)
+	_emit(Kind.BURST, SHEET, SRC_RING, pos, pal[0], 0.28, 0.5, 2.0 * power)
 	var base_a := dir.angle() if dir.length_squared() > 0.0 else randf() * TAU
 	var shards := int(6 * power) if not _busy() else 2
 	for i in range(shards):
 		var a := base_a + randf_range(-1.1, 1.1)
 		var c: Color = pal[i % 3]
-		_emit(Kind.SHARD, _tex_dot, pos, c, randf_range(0.25, 0.45), randf_range(1.0, 1.6), 0.3, Vector2.from_angle(a) * randf_range(80.0, 220.0))
+		_emit(Kind.SHARD, SHEET, SRC_DOT, pos, c, randf_range(0.25, 0.45), randf_range(1.0, 1.6), 0.3, Vector2.from_angle(a) * randf_range(80.0, 220.0))
 	if power > 1.2 and _shake_cb.is_valid():
 		_shake_cb.call(3.0)
 
@@ -169,20 +219,17 @@ func _slice(pos: Vector2, body: Texture2D, dir: Vector2, cut: float, power: floa
 	var drift := dir.normalized() * 30.0 if dir.length_squared() > 0.0 else Vector2.ZERO
 	for k in range(2):
 		var top := k == 0
-		var f := _emit(Kind.HALF, body, pos + n * (h * 0.25) * (1.0 if top else -1.0), Color.WHITE,
+		var f := _emit(Kind.HALF, body, Rect2(0, 0 if top else h * 0.5, w, h * 0.5), pos + n * (h * 0.25) * (1.0 if top else -1.0), Color.WHITE,
 			0.32, 1.0, 0.85, drift + n * (70.0 if top else -55.0) * power)
-		f.sprite.material = null # 몸통은 일반 블렌드 (가산하면 하얗게 뜬다)
-		f.sprite.region_enabled = true
-		f.sprite.region_rect = Rect2(0, 0 if top else h * 0.5, w, h * 0.5)
-		f.sprite.rotation = cut
+		f.rot = cut
 		f.spin = -2.5 if top else 2.0
 	slices += 1
 
 func flash(pos: Vector2, tex: Texture2D, color: Color, radius: float, life := 0.18, rot := 0.0) -> void:
 	var tex_px := float(tex.get_width())
 	var s := radius * 2.0 / tex_px
-	var f := _emit(Kind.FLASH, tex, pos, color, life, s * 0.7, s)
-	f.sprite.rotation = rot
+	var f := _emit(Kind.FLASH, tex, Rect2(Vector2.ZERO, tex.get_size()), pos, color, life, s * 0.7, s)
+	f.rot = rot
 
 func chain(a: Vector2, b: Vector2, color: Color) -> void:
 	var lf: LineFx = null
@@ -197,29 +244,43 @@ func chain(a: Vector2, b: Vector2, color: Color) -> void:
 		recycled_total += 1
 	else:
 		active_lines += 1
-	_order += 1
-	lf.order = _order
 	lf.active = true
 	lf.life = lf.max_life
-	lf.line.visible = true
-	lf.line.default_color = color
-	lf.line.clear_points()
-	# 번개 지그재그
-	var segs := 5
+	lf.color = color
+	# 번개 지그재그: 마디의 각도·길이는 여기서 한 번만 계산한다
 	var n := (b - a).orthogonal().normalized()
-	lf.line.add_point(a)
-	for i in range(1, segs):
-		var t := float(i) / segs
-		lf.line.add_point(a.lerp(b, t) + n * randf_range(-5.0, 5.0))
-	lf.line.add_point(b)
+	lf.pts[0] = a
+	for i in range(1, LINE_SEGS):
+		lf.pts[i] = a.lerp(b, float(i) / LINE_SEGS) + n * randf_range(-5.0, 5.0)
+	lf.pts[LINE_SEGS] = b
+	for i in range(LINE_SEGS):
+		var d := lf.pts[i + 1] - lf.pts[i]
+		lf.ang[i] = d.angle()
+		lf.length[i] = d.length()
 
 func _process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	_step(delta)
-	last_us = Time.get_ticks_usec() - t0
+	# 그릴 것이 있거나, 직전 프레임에 그린 것을 지워야 할 때만 다시 그린다
+	var any := _add_n > 0 or active_lines > 0
+	if any or _drawn:
+		queue_redraw()
+	else:
+		_draw_us = 0
+	_drawn = any
+	any = _anim_n > 0 or _half_n > 0
+	if any or _bodies_drawn:
+		_bodies.queue_redraw()
+	else:
+		_body_us = 0
+	_bodies_drawn = any
+	last_us = Time.get_ticks_usec() - t0 + _draw_us + _body_us
 
 func _step(delta: float) -> void:
 	delta *= HitStop.scale
+	_add_n = 0
+	_anim_n = 0
+	_half_n = 0
 	for f in _fx:
 		if not f.active:
 			continue
@@ -228,60 +289,73 @@ func _step(delta: float) -> void:
 			_free_fx(f)
 			continue
 		var t := 1.0 - f.life / f.max_life
-		f.sprite.scale = Vector2.ONE * lerpf(f.scale_from, f.scale_to, t)
-		f.sprite.modulate.a = 1.0 - t * t
+		if f.kind == Kind.ANIM:
+			f.frame = mini(f.frames - 1, int(t * f.frames))
+			_anims[_anim_n] = f
+			_anim_n += 1
+			continue
+		f.scale = lerpf(f.scale_from, f.scale_to, t)
+		f.alpha = 1.0 - t * t
 		if f.kind == Kind.SHARD or f.kind == Kind.HALF:
-			f.sprite.position += f.vel * delta
+			f.pos += f.vel * delta
 			f.vel *= 0.9
-			f.sprite.rotation += f.spin * delta
+			f.rot += f.spin * delta
+		if f.kind == Kind.HALF:
+			_halves[_half_n] = f
+			_half_n += 1
+		else:
+			_adds[_add_n] = f
+			_add_n += 1
+	if active_lines == 0:
+		return
 	for l in _lines:
 		if not l.active:
 			continue
 		l.life -= delta
 		if l.life <= 0.0:
 			l.active = false
-			l.line.visible = false
 			active_lines -= 1
+
+func _draw() -> void:
+	var t0 := Time.get_ticks_usec()
+	for i in range(_add_n):
+		var f := _adds[i]
+		var c := f.color
+		c.a = f.alpha
+		var size := f.src.size * f.scale
+		if f.rot == 0.0:
+			draw_texture_rect_region(f.tex, Rect2(f.pos - size * 0.5, size), f.src, c)
 		else:
-			l.line.modulate.a = l.life / l.max_life
+			draw_set_transform(f.pos, f.rot)
+			draw_texture_rect_region(f.tex, Rect2(size * -0.5, size), f.src, c)
+			draw_set_transform(Vector2.ZERO)
+	if active_lines > 0:
+		for l in _lines:
+			if not l.active:
+				continue
+			var c := l.color
+			c.a = l.life / l.max_life
+			for k in range(LINE_SEGS):
+				draw_set_transform(l.pts[k], l.ang[k])
+				draw_texture_rect_region(SHEET, Rect2(0.0, LINE_WIDTH * -0.5, l.length[k], LINE_WIDTH), SRC_DOT, c)
+		draw_set_transform(Vector2.ZERO)
+	_draw_us = Time.get_ticks_usec() - t0
 
-static func _bake_ring(s: int) -> ImageTexture:
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var c := (s - 1) * 0.5
-	for y in s:
-		for x in s:
-			var d := Vector2(x - c, y - c).length() / (s * 0.5)
-			if d >= 0.7 and d <= 0.95:
-				img.set_pixel(x, y, Color.WHITE)
-	return ImageTexture.create_from_image(img)
-
-# 베는 선: 가운데가 가장 밝고 양끝이 가늘어지는 24x3 픽셀
-static func _bake_slash() -> ImageTexture:
-	var img := Image.create(24, 3, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	for x in 24:
-		var edge := absf(x - 11.5) / 12.0
-		img.set_pixel(x, 1, Color(1, 1, 1, 1.0 - edge * 0.5))
-		if edge < 0.55:
-			img.set_pixel(x, 0, Color(1, 1, 1, 0.45))
-			img.set_pixel(x, 2, Color(1, 1, 1, 0.45))
-	return ImageTexture.create_from_image(img)
-
-static func _bake_dot() -> ImageTexture:
-	var img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
-	img.fill(Color.WHITE)
-	return ImageTexture.create_from_image(img)
-
-static func _bake_soft(s: int) -> ImageTexture:
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var c := (s - 1) * 0.5
-	for y in s:
-		for x in s:
-			var d := Vector2(x - c, y - c).length() / (s * 0.5)
-			if d <= 1.0:
-				# 픽셀아트 느낌을 위해 3단계로 양자화한 원형 글로우
-				var a := 1.0 if d < 0.4 else (0.6 if d < 0.7 else 0.25)
-				img.set_pixel(x, y, Color(1, 1, 1, a))
-	return ImageTexture.create_from_image(img)
+func _draw_bodies() -> void:
+	var t0 := Time.get_ticks_usec()
+	for i in range(_half_n):
+		var f := _halves[i]
+		var c := f.color
+		c.a = f.alpha
+		var size := f.src.size * f.scale
+		_bodies.draw_set_transform(f.pos, f.rot)
+		_bodies.draw_texture_rect_region(f.tex, Rect2(size * -0.5, size), f.src, c)
+	if _half_n > 0:
+		_bodies.draw_set_transform(Vector2.ZERO)
+	for i in range(_anim_n):
+		var f := _anims[i]
+		var size := f.src.size * f.scale
+		var src := f.src
+		src.position.x += f.frame * src.size.x
+		_bodies.draw_texture_rect_region(SHEET, Rect2(f.pos - size * 0.5, size), src)
+	_body_us = Time.get_ticks_usec() - t0

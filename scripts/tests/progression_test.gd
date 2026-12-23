@@ -324,7 +324,7 @@ func _case_level_up_flow() -> void:
 	await _frames(2)
 	_expect(not get_tree().paused and not arena.choosing and not fg.visible, "합성 확정 → 전투 재개")
 	_expect(arena.runtime.slots.size() == 2 and arena.runtime.slots[1].spell["cache_key"] == key, "새 슬롯 2에 합성 주문 장착")
-	_expect(PixelEffectGenerator._texture_cache.has(key + "|S16"), "자동 시전용 텍스처가 cache_key로 준비됨")
+	_expect(PixelEffectGenerator._texture_cache.has(key + "|SHOT"), "자동 시전용 텍스처가 cache_key로 준비됨")
 	arena.runtime.slots[1].enabled = true
 	arena.runtime.slots[1].cd = 0.0
 	var casts: int = arena.runtime.counters["casts"]

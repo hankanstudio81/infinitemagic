@@ -36,6 +36,7 @@ func _ready() -> void:
 	await _case_reaction_steam()
 	await _case_reaction_shatter()
 	await _case_reaction_plasma()
+	await _case_shot_fx()
 	await _case_feedback()
 
 	print("\nCOMBO SCENARIO RESULT: %d passed, %d failed" % [_passes, _fails])
@@ -201,6 +202,19 @@ func _case_reaction_plasma() -> void:
 	await _seconds(0.4)
 	_expect(_c("reaction_PLASMA") >= 1, "플라즈마 발동 (%d)" % _c("reaction_PLASMA"))
 	_expect(side.hp < side_hp, "옆 적이 폭발/연쇄 피해를 받음")
+
+func _case_shot_fx() -> void:
+	print("\n[발사 빛·소멸 효과]")
+	await _reset()
+	rt.cast_spell(SpellCompiler.compile(SpellPresets.recipe([E.WIND], F.ARROW)), arena.player.position, Vector2.UP, 0, true)
+	_expect(arena.vfx.active_sprites == 1, "직접 시전 → 발사 빛 1개 (%d)" % arena.vfx.active_sprites)
+	await _reset()
+	_cast(SpellPresets.recipe([E.WIND], F.ARROW, ["split"]), Vector2.UP)
+	_expect(arena.vfx.active_sprites == 0, "하위 주문 시전은 발사 빛 없음 (%d)" % arena.vfx.active_sprites)
+	await _seconds(1.25) # 화살 지속 1.2초
+	_expect(arena.vfx.active_sprites == 3, "빗나간 화살 3발 → 소멸 효과 3개 (%d)" % arena.vfx.active_sprites)
+	await _seconds(0.3)
+	_expect(arena.vfx.active_sprites == 0, "소멸 효과가 풀로 돌아감 (%d)" % arena.vfx.active_sprites)
 
 func _case_feedback() -> void:
 	print("\n[타격 피드백: 팝업/이펙트/처치]")

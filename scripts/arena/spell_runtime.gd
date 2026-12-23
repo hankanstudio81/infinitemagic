@@ -144,13 +144,11 @@ func _prebake(spell: Dictionary) -> void:
 	for sub in spell["triggered_spells"]:
 		_prebake(sub)
 
-# 텍스처를 컴파일된 주문에 붙여 둔다: 시전·폭발 때 캐시 키 문자열을 만들지 않는다.
-#   tex = 몸체, burst_tex = 구체 폭발 그림
+# 텍스처를 컴파일된 주문에 붙여 둔다: 시전 때 캐시 키 문자열을 만들지 않는다.
 static func _bake_textures(spell: Dictionary) -> void:
 	var form: int = spell["form"]
-	var formula := PixelEffectGenerator.get_or_bake(spell, _tex_size(form))
-	spell["burst_tex"] = formula
-	spell["tex"] = PixelEffectGenerator.get_shot(spell) if PixelEffectGenerator.has_shot(form) else formula
+	spell["tex"] = PixelEffectGenerator.get_shot(spell) if PixelEffectGenerator.has_shot(form) \
+		else PixelEffectGenerator.get_or_bake(spell, _tex_size(form))
 
 static func _tex_size(form: int) -> int:
 	match form:
@@ -283,6 +281,8 @@ func _fire(spell: Dictionary, origin: Vector2, dir: Vector2, depth: int, from_pl
 	if not spell.has("tex"):
 		_bake_textures(spell) # 슬롯을 거치지 않은 직접 시전
 	var tex: Texture2D = spell["tex"]
+	if from_player: # 발사 빛은 직접 쏠 때만 (트리거 하위 주문은 생략)
+		vfx.cast(origin, spell["elements"][0])
 	match form:
 		F.ARROW, F.ORB:
 			var spread := minf(deg_to_rad(12.0) * (n - 1), deg_to_rad(150.0))
@@ -424,6 +424,8 @@ func _update_objects(delta: float) -> void:
 			continue
 		o.life -= delta
 		if o.life <= 0.0:
+			if o.kind == Kind.PROJECTILE: # 아무것도 못 맞히고 사거리가 끝남
+				vfx.fizzle(o.pos, o.spell["elements"][0])
 			_expire(o)
 			continue
 		# 주기마다 트리거 (1초)
@@ -500,7 +502,7 @@ func _update_projectile(o: SpellObj, delta: float) -> void:
 
 func _explode(o: SpellObj, spell: Dictionary, at: Vector2, dir: Vector2) -> void:
 	var r: float = spell["radius"]
-	vfx.flash(at, spell["burst_tex"], Color(1, 1, 1, 0.95), r, 0.2)
+	vfx.boom(at, spell["elements"][0], r)
 	var targets := _take_buf()
 	enemies.query_circle(at, r, targets)
 	var depth := o.depth
@@ -577,7 +579,7 @@ func _hit(spell: Dictionary, en: EnemyManager.Enemy, dmg: float, dir: Vector2, d
 	var pal := PixelEffectGenerator.palette_for(elements, 0)
 	counters["hits"] += 1
 	popups.spawn(pos + Vector2(0, -8), dealt, CRIT_COLOR if crit else pal[1], crit, false, killed)
-	vfx.spark(pos, pal, crit)
+	vfx.hit(pos, elements[0], pal, crit)
 	# 히트스톱: 치명타·파쇄만 (자잘한 적중마다 멈추면 끊김처럼 느껴진다). 최소 간격은 HitStop이 지킨다.
 	if crit:
 		HitStop.request(HitStop.CRIT)
@@ -616,7 +618,7 @@ func _apply_reaction_extras(reaction: String, pos: Vector2, dmg: float, en: Enem
 	match reaction:
 		"PLASMA":
 			# 프로토타입 임시 반응: 적중 지점 작은 폭발
-			vfx.flash(pos, PixelEffectGenerator.get_or_bake({"form": F.ORB, "elements": [E.FIRE, E.LIGHTNING]}, 16), Color.WHITE, 22.0, 0.15)
+			vfx.boom(pos, E.LIGHTNING, 22.0)
 			_area_damage(pos, 22.0, dmg * 0.5, en)
 		"SHATTER":
 			_area_damage(pos, 28.0, dmg * 0.3, en)

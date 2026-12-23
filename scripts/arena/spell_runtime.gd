@@ -26,6 +26,8 @@ const AREA_FRAME_TIME := 0.28   # 장판·오라·정령의 두 장 교대 간�
 const AREA_GROW := 0.16         # 펼쳐지는 시간
 const AREA_SHRINK := 0.22       # 오므라드는 시간
 const AREA_Z := -6              # 이 노드(z 1) 기준: 바닥(-10) 위, 적(0) 아래에 깔린다
+# 과부하를 화면에 보일지 (게이지·붉은 테두리·문구·흔들림·위험 표시). 꺼도 경량 모드와 히트스톱 생략은 뒤에서 그대로 돈다.
+const SHOW_OVERLOAD := false
 const OVERLOAD_THRESHOLD := 150 # 1초 동안 생성된 투사체·폭발 수 임계치 (기획서)
 const OVERLOAD_GAIN := 0.1      # 임계치 초과 1개당 초당 게이지 상승
 const OVERLOAD_DECAY := 6.0     # 임계치 아래일 때 초당 감소
@@ -761,7 +763,7 @@ func _run_triggers(spell: Dictionary, event: String, pos: Vector2, dir: Vector2,
 # 1초당 생성되는 투사체·폭발(파동·구체 폭발·반응 폭발) 수를 0.1초 버킷 10개 이동창으로 센다.
 # (타격 스파크·파편 같은 장식 이펙트는 세지 않는다: 주문이 얼마나 '폭주'하는지만 본다)
 #   임계치(150/s) 초과 → 초과분만큼 게이지 상승 / 이하 → 감소
-#   70% 경고(HUD 붉은 테두리) / 50% 이상 히트스톱 생략 / 100% 상한 → 경량 모드(meltdown)
+#   70% 경고(HUD 붉은 테두리, SHOW_OVERLOAD일 때만) / 50% 이상 히트스톱 생략 / 100% 상한 → 경량 모드(meltdown)
 func _tick_overload(delta: float) -> void:
 	_bucket_t += delta
 	while _bucket_t >= 0.1:

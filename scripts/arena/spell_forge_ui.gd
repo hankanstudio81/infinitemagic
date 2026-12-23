@@ -500,6 +500,8 @@ func _default_hint() -> String:
 static func _tags_bbcode(tags: Array) -> String:
 	var parts: Array[String] = []
 	for t in tags:
+		if t == "OVERLOAD_RISK" and not SpellRuntime.SHOW_OVERLOAD:
+			continue
 		var risk := RISK_TAGS.has(t)
 		var col := "#ff9f43" if risk else ("#ffd23f" if GOOD_TAGS.has(t) else "#5ce1e6")
 		parts.append("[color=%s]%s[/color]" % [col, ("!" if risk else "") + CardDeck.tag_name(str(t))])

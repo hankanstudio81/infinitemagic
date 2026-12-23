@@ -467,6 +467,10 @@ func _case_overload() -> void:
 	_expect(rt.spawned_last_second > SpellRuntime.OVERLOAD_THRESHOLD, "초당 생성 수 집계 %d > 임계치 150" % rt.spawned_last_second)
 	_expect(rt.meltdown and maxed[0] and rt.overload_gauge >= 100.0, "게이지 상한 도달 → 신호 + 경량 모드 (%.1f초)" % (t / 60.0))
 	_expect(arena.vfx.lite and arena.popups.lite and HitStop.suppressed, "경량 모드: 파편/작은 숫자/히트스톱 생략")
+	if not SpellRuntime.SHOW_OVERLOAD:
+		_expect(not SpellForgeUI._tags_bbcode(["OVERLOAD_RISK", "MANA_HEAVY"]).contains("과부하"), "합성 화면에 과부하 위험 표시 없음")
+		_expect(arena._risk_text(["OVERLOAD_RISK"]) == "" and arena._risk_text(["OVERLOAD_RISK", "SELF_HP_COST"]) == "  !SELF_HP_COST",
+			"주문 목록에 과부하 위험 표시 없음 (다른 경고는 유지)")
 	var dropped := arena.popups.dropped_small
 	arena.popups.spawn(arena.player.position, 5, Color.WHITE)
 	_expect(arena.popups.dropped_small == dropped + 1, "상한 중 일반 숫자 팝업은 생략")

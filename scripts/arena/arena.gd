@@ -377,6 +377,8 @@ func _on_enemy_killed(pos: Vector2, type: int, rank: int = 0) -> void:
 		gems.drop(pos, int(GEM_VALUE.get(type, MonsterData.TYPES[type].get("xp", 1))) * int(MonsterData.RANK_DATA[rank]["xp"]))
 
 func _on_overload_maxed() -> void:
+	if not SpellRuntime.SHOW_OVERLOAD:
+		return
 	add_shake(4.0)
 	popups.spawn_text(player.position + Vector2(0, -26), "과부하 최대!", Color(1.0, 0.35, 0.35))
 
@@ -874,12 +876,19 @@ func _update_hud() -> void:
 		var sp := s.spell
 		lines.append(" %d %s %s  dmg %sx%d  mana %s%s" % [i + 1, "*" if s.enabled else "-", _spell_name(sp),
 			str(sp["damage_per_hit"]), int(sp["proj_count"]) * int(sp["cast_count"]), str(sp["mana_cost"]),
-			"  !" + ",".join(sp["risk_tags"]) if not (sp["risk_tags"] as Array).is_empty() else ""])
+			_risk_text(sp["risk_tags"])])
 	_hud_label.text = "\n".join(lines)
 	for i in range(mini(_slot_icons.size(), runtime.slots.size())):
 		var s := runtime.slots[i]
 		var ready_t := 1.0 - clampf(s.cd / maxf(0.01, float(s.spell["cooldown"])), 0.0, 1.0)
 		_slot_icons[i].modulate = Color(1, 1, 1, 0.4 + 0.6 * ready_t) if s.enabled else Color(0.3, 0.3, 0.3, 0.6)
+
+func _risk_text(tags: Array) -> String:
+	var out := ""
+	for t: String in tags:
+		if t != "OVERLOAD_RISK" or SpellRuntime.SHOW_OVERLOAD:
+			out += ("  !" if out == "" else ",") + t
+	return out
 
 # F1/DBG: 병목 확인용 상세 정보
 func _debug_lines(lines: Array[String]) -> void:

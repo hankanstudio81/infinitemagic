@@ -22,7 +22,8 @@ enum Fill { HP, HP_LOW, XP, BOSS, GRAY }
 
 const ICONS: Array[String] = ["heart", "skull", "clock", "shard", "star", "eye", "crown", "book", "restart", "gear",
 	"flask", "phone", "monitor", "expand", "plus", "pause", "split", "echo", "power", "enlarge",
-	"haste", "extend", "pierce", "bounce", "homing", "blood_pact", "on_hit", "on_kill", "on_expire", "periodic"]
+	"haste", "extend", "pierce", "bounce", "homing", "blood_pact", "on_hit", "on_kill", "on_expire", "periodic",
+	"magnet", "lock"]
 const ICON_SIZE := 12
 const ICON_Y := 68
 const CARD_ORDER := {"form": 0, "element": 1, "modifier": 2, "trigger": 3}

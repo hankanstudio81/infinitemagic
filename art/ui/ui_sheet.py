@@ -1,4 +1,4 @@
-# UI 시트 생성기 → assets/sprites/ui/ui.png (128x104, 인덱스 PNG)
+# UI 시트 생성기 → assets/sprites/ui/ui.png (128x116, 인덱스 PNG)
 # 석판 + 금장식 + 보주 (주인공 팔레트). 칸 좌표는 scripts/arena/ui_theme.gd의 상수와 같아야 한다.
 #   y 0  : 패널 24x24 | 얇은 패널 16x16 | 칸 16x16 (기본, 선택) | 막대 틀 12x10 | 채움 띠 4x8 ×5 (체력·위험·경험치·보스·회색)
 #   y 24 : 버튼 16x20 ×4 (기본, 강조, 눌림, 꺼짐) | 주 버튼 16x20 ×4
@@ -15,7 +15,7 @@ C = {
  'F': 'ff9f43', 'x': '6b6580', 'y': '3a3548', 'T': 'ff6b6b', 't': '7a2f3d', 'e': '1f4f6e', 'v': '4a2a75', 'u': '235240',
 }
 PAL = {k: tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) + (255,) for k, h in C.items()}
-img = Image.new('RGBA', (128, 104), (0, 0, 0, 0))
+img = Image.new('RGBA', (128, 116), (0, 0, 0, 0))
 
 def px(x, y, c):
     img.putpixel((x, y), PAL[c] if c else (0, 0, 0, 0))
@@ -461,6 +461,31 @@ KTWWWWWWWtK.
 ...KKKKK.KTK
 ........KTTK
 ........KKKK""",
+ # ---- 성장
+ 'magnet': """............
+.KKKK..KKKK.
+.KWWK..KWWK.
+.KWWK..KWWK.
+.KKKK..KKKK.
+.KRTK..KRTK.
+.KRTK..KRTK.
+.KRTKKKKRTK.
+.KRRTTTTRTK.
+..KrRRRRrK..
+...KKKKKK...
+............""",
+ 'lock': """............
+....KKKK....
+...KllllK...
+..KlKKKKlK..
+..KlK..KlK..
+.KKKKKKKKKK.
+.KYGGGGGGgK.
+.KGGGKKGGgK.
+.KGGGKKGGgK.
+.KGGGGGGggK.
+.KKKKKKKKKK.
+............""",
 }
 for n, (name, art) in enumerate(ICONS.items()):
     rows = art.split('\n')

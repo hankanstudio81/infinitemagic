@@ -74,6 +74,7 @@ Godot 4.7 · GDScript · Compatibility 렌더러 · 360×640 세로 픽셀 뷰�
 - 탑(시작) 화면 → 전투 → 쓰러지거나 8번째 보스(20분에 등장)를 잡으면 결과 화면 → `다시 하기` / `탑으로`
 - 별가루: 버틴 시간 1분에 10, 챔피언 1, 보스 25, 클리어 100. 쓰러지거나 도중에 그만둬도 번 만큼 남는다
 - 깨달음(계정에서 한 번씩, 최대 24): 한 판 보스 1~8마리째 8, 원소 반응 첫 발동 7, 주 원소별 ★5 진화 6, 난이도별 첫 클리어 3
+- 업그레이드: 탑 화면의 `업그레이드`에서 별가루로 8종 27단계를 산다. 내리면 전부 돌려받는다. 표는 `scripts/arena/upgrades.gd`, 효과는 판을 시작할 때 한 번 적용 (실험실·테스트에서는 꺼짐)
 - 저장: `user://progress.cfg` (화면 설정과 별도). 보스 처치, 판 종료, 앱이 뒤로 갈 때 저장
 - 테스트 기능(무적, 적 소환, 즉시 레벨업, 시연용 로드아웃, `--time`)을 쓴 판과 실험실에서는 보상이 쌓이지 않는다
 - 탑 화면은 게임을 직접 실행했을 때만 나온다. `--autopilot` `--levelup` `--lab` `--time`이면 건너뛴다
@@ -115,6 +116,8 @@ Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/arena
 | `scripts/arena/arena.gd` | 아레나 루프, 스폰, 카메라, HUD |
 | `scripts/arena/progress.gd` | 별가루·깨달음 계산과 진행 저장 |
 | `scripts/arena/run_screens.gd` | 탑(시작) 화면과 결과 화면 |
+| `scripts/arena/upgrades.gd` | 업그레이드 표 (효과, 비용) |
+| `scripts/arena/upgrade_screen.gd` | 업그레이드 화면 |
 | `scripts/arena/player.gd` | 플레이어 이동/체력 |
 | `scripts/arena/enemy_manager.gd` | 적 풀, 추적, 공간 해시 충돌, 상태이상·원소 반응 |
 | `scripts/arena/spell_runtime.gd` | 슬롯 자동 시전, 주문 오브젝트 풀(300), 트리거 |

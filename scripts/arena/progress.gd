@@ -39,6 +39,7 @@ class Run:
 
 var stardust := 0
 var insights := {}            # 얻은 깨달음 키 → true
+var upgrades := {}            # 업그레이드 id → 단계 (Upgrades.DEFS)
 var runs := 0
 var clears := 0
 var best_time := 0.0
@@ -66,6 +67,42 @@ func _earn(key: String, run: Run) -> void:
 		return
 	insights[key] = true
 	run.new_insights.append(key)
+
+# ---------------------------------------------------------------- 업그레이드 (탑 화면에서만 바꾼다)
+func upgrade_level(id: String) -> int:
+	return int(upgrades.get(id, 0))
+
+# 다음 단계의 값. 끝까지 올렸으면 -1
+func upgrade_cost(id: String) -> int:
+	var costs: Array = Upgrades.find(id)["costs"]
+	var lv := upgrade_level(id)
+	return int(costs[lv]) if lv < costs.size() else -1
+
+func can_buy_any() -> bool:
+	for d in Upgrades.DEFS:
+		var cost := upgrade_cost(d["id"])
+		if cost >= 0 and cost <= stardust:
+			return true
+	return false
+
+func buy_upgrade(id: String) -> bool:
+	var cost := upgrade_cost(id)
+	if cost < 0 or cost > stardust:
+		return false
+	stardust -= cost
+	upgrades[id] = upgrade_level(id) + 1
+	save_file()
+	return true
+
+# 한 단계 내리고 그 단계에 쓴 별가루를 전부 돌려받는다
+func refund_upgrade(id: String) -> bool:
+	var lv := upgrade_level(id)
+	if lv <= 0:
+		return false
+	stardust += int(Upgrades.find(id)["costs"][lv - 1])
+	upgrades[id] = lv - 1
+	save_file()
+	return true
 
 # ---------------------------------------------------------------- 정산
 # 지금까지 번 몫 가운데 아직 안 준 것만 지급하고, 바뀐 것이 있으면 저장한다.
@@ -119,6 +156,12 @@ func load_file(path: String) -> void:
 	insights.clear()
 	for k: String in _cfg.get_value("wallet", "insights", PackedStringArray()):
 		insights[k] = true
+	upgrades.clear()
+	var saved: Dictionary = _cfg.get_value("wallet", "upgrades", {})
+	for d in Upgrades.DEFS:
+		var lv := clampi(int(saved.get(d["id"], 0)), 0, (d["costs"] as Array).size())
+		if lv > 0:
+			upgrades[d["id"]] = lv
 	runs = int(_cfg.get_value("record", "runs", 0))
 	clears = int(_cfg.get_value("record", "clears", 0))
 	best_time = float(_cfg.get_value("record", "best_time", 0.0))
@@ -129,6 +172,7 @@ func save_file() -> void:
 	_cfg.set_value("meta", "version", VERSION)
 	_cfg.set_value("wallet", "stardust", stardust)
 	_cfg.set_value("wallet", "insights", PackedStringArray(insights.keys()))
+	_cfg.set_value("wallet", "upgrades", upgrades)
 	_cfg.set_value("record", "runs", runs)
 	_cfg.set_value("record", "clears", clears)
 	_cfg.set_value("record", "best_time", best_time)

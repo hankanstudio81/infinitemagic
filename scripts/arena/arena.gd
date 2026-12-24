@@ -2,6 +2,7 @@
 # 아레나 서바이버 전투 루프:
 #   플레이어 이동 → 장착 주문 슬롯 자동 시전 → 적 스폰/추적 → 처치(두 동강·파편·팝업)
 #   → 경험치 젬 드롭·자석 흡수 → 레벨업(전투 일시정지) → 카드 3~5장 중 1장 → 주문 재컴파일.
+#   탑(시작) 화면 → 전투 → 쓰러지거나 8번째 보스를 잡으면 결과 화면 → 별가루·깨달음 저장 (flow, Progress, RunScreens).
 # 모든 하위 시스템은 코드로 조립한다 (씬 파일은 루트 노드 하나).
 #
 # 게임 내 텍스트는 한글. 폰트는 UiFont가 고른다 (웹은 assets/fonts에 한글 폰트 파일이 있어야 보인다).
@@ -21,6 +22,16 @@ var mode := DisplayMode.Mode.MOBILE
 @export var spawning := true # 테스트에서 자동 스폰을 끄기 위한 스위치
 @export var leveling := true # 경험치/레벨업 (조합 시나리오 테스트에서는 끈다)
 var auto_pick := false       # 카드를 자동으로 고른다 (autopilot 테스트에서 일시정지로 멈추지 않게)
+
+# 탑·결과 화면과 진행 저장. 게임을 직접 실행했을 때만 켜지고, 테스트처럼 다른 씬 안에 넣거나 자동 조종이면 꺼진다.
+var flow := false
+var progress_path := Progress.SAVE_PATH # 테스트에서는 다른 파일로 바꾼다
+var progress := Progress.new()
+var run := Progress.Run.new()
+var screens: RunScreens
+var _run_over := false   # 이번 판 정산이 끝남 (이후 처치·시간은 세지 않는다)
+var _result_t := 0.0     # 결과 화면이 열릴 때까지 남은 시간
+const RESULT_DELAY := 0.9
 
 var player: ArenaPlayer
 var enemies: EnemyManager
@@ -124,6 +135,10 @@ func _ready() -> void:
 	player.autopilot = autopilot
 	_apply_mode_ui()
 	_reset_progress()
+	flow = flow or (get_tree().current_scene == self and not autopilot)
+	if flow:
+		progress.load_file(progress_path)
+	_begin_run()
 	if _levelup_on_start:
 		debug_level_up.call_deferred()
 	if _lab_on_start:
@@ -131,6 +146,10 @@ func _ready() -> void:
 	if _demo_time > 0.0:
 		elapsed = _demo_time
 		_next_boss_t = floorf(_demo_time / BOSS_EVERY) * BOSS_EVERY # 바로 보스가 나오도록
+		run.bosses = maxi(0, int(_demo_time / BOSS_EVERY) - 1) # 20분부터 시작하면 첫 보스가 마지막 보스
+		run.assisted = true
+	if flow and not (_levelup_on_start or _lab_on_start or _demo_time > 0.0):
+		open_tower()
 
 # 실행 인자 (-- 뒤): --autopilot  --loadout=N  --god  --debug  --shot=경로.png --shot-at=초 (캡처 후 종료)
 var _shot_path := ""
@@ -251,7 +270,12 @@ func set_mode(m: int, save := true) -> void:
 	_set_camera_limits()
 	set_zoom(DisplayMode.load_zoom(m), false)
 	_apply_mode_ui()
+	var page := screens.page
 	restart()
+	if page == RunScreens.Page.TOWER:
+		open_tower()
+	elif page == RunScreens.Page.RESULT: # 결과를 보던 중이면 같은 결과를 새 화면 크기로
+		_open_result(_shown_run)
 
 # ---------------------------------------------------------------- 카메라 줌
 # PC: 마우스 휠 / + - 키 / 0 기본값, 모바일: 두 손가락 핀치. 모드별로 저장된다.
@@ -332,11 +356,15 @@ func _apply_mode_ui() -> void:
 
 func set_loadout(i: int) -> void:
 	loadout_index = posmod(i, _loadouts.size())
+	if loadout_index != 0: # 완성된 시연용 주문을 든 판
+		run.assisted = true
 	runtime.clear_all()
 	runtime.set_loadout(_loadouts[loadout_index]["slots"])
 	_refresh_slot_icons()
 
 func restart() -> void:
+	_settle(true) # 도중에 그만둔 판도 그때까지 번 몫은 남는다
+	screens.close()
 	enemies.reset()
 	runtime.clear_all()
 	vfx.clear_all()
@@ -351,6 +379,7 @@ func restart() -> void:
 	_spawn_acc = 0.0
 	_center_label.visible = false
 	_reset_progress()
+	_begin_run()
 	set_loadout(loadout_index)
 	if lab: # 실험실 중 화면 모드 전환 등으로 재시작되면 실험실 상태로 복구
 		spawning = false
@@ -359,6 +388,55 @@ func restart() -> void:
 		_spawn_lab_dummy()
 		if not _lab_recipe.is_empty():
 			_on_lab_recipe(_lab_recipe)
+
+# ---------------------------------------------------------------- 판의 시작과 끝
+func _begin_run() -> void:
+	run = Progress.Run.new()
+	run.assisted = player.god or loadout_index != 0
+	runtime.reset_counters()
+	_run_over = lab # 실험실은 판이 아니다
+	_result_t = 0.0
+
+# 아직 안 준 별가루·깨달음을 지급하고 저장한다 (보스 처치, 판 종료, 앱이 뒤로 갈 때)
+func _settle(finished := false) -> void:
+	if not flow or lab or _run_over or (elapsed <= 0.0 and run.kills == 0):
+		return
+	run.seconds = elapsed
+	run.kills = kills
+	progress.settle(run, runtime.counters, finished)
+
+func _end_run(cleared: bool) -> void:
+	if _run_over:
+		return
+	run.cleared = cleared
+	_settle(true)
+	_run_over = true
+	_result_t = RESULT_DELAY
+	if cleared:
+		enemies.reset.call_deferred() # 처치 처리 중이므로 이번 프레임이 끝난 뒤 남은 적을 치운다
+
+var _shown_run: Progress.Run # 결과 화면에 띄운 판
+
+func _open_result(r: Progress.Run) -> void:
+	_shown_run = r
+	_pause_for_screen()
+	screens.open_result(progress, r)
+
+func open_tower() -> void:
+	_pause_for_screen()
+	screens.open_tower(progress)
+
+func _pause_for_screen() -> void:
+	get_tree().paused = true
+	_center_label.visible = false
+	touch._release()
+
+# 앱을 뒤로 보내거나 창을 닫아도 그때까지 번 몫은 남긴다
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST \
+			or what == NOTIFICATION_WM_GO_BACK_REQUEST or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if screens:
+			_settle()
 
 func add_shake(amount: float) -> void:
 	_shake = minf(6.0, _shake + amount)
@@ -369,6 +447,8 @@ func _on_enemy_killed(pos: Vector2, type: int, rank: int = 0) -> void:
 	add_shake(0.6)
 	_combo += 1
 	_combo_t = COMBO_WINDOW
+	if rank > 0 and not _run_over:
+		_count_rank_kill(rank)
 	if MonsterData.is_large(type) or rank > 0:
 		HitStop.request(HitStop.BIG_KILL) # 큰 적을 썰었을 때만 확실하게 멈춘다
 	if rank == MonsterData.Rank.BOSS:
@@ -377,6 +457,16 @@ func _on_enemy_killed(pos: Vector2, type: int, rank: int = 0) -> void:
 	player.heal(MonsterData.KILL_HEAL[rank])
 	if leveling:
 		gems.drop(pos, int(GEM_VALUE.get(type, MonsterData.TYPES[type].get("xp", 1))) * int(MonsterData.RANK_DATA[rank]["xp"]))
+
+func _count_rank_kill(rank: int) -> void:
+	if rank == MonsterData.Rank.CHAMPION:
+		run.champions += 1
+	elif rank == MonsterData.Rank.BOSS:
+		run.bosses += 1
+		if flow and run.bosses >= Progress.FINAL_BOSS:
+			_end_run(true)
+		else:
+			_settle.call_deferred() # 앱이 꺼져도 마지막 보스까지의 보상은 남게
 
 func _on_overload_maxed() -> void:
 	if not SpellRuntime.SHOW_OVERLOAD:
@@ -404,7 +494,7 @@ func _reset_progress() -> void:
 	HitStop.reset()
 
 func _gain_xp(v: int) -> void:
-	if not leveling:
+	if not leveling or _run_over:
 		return
 	xp += v
 	while xp >= xp_next:
@@ -417,8 +507,9 @@ func _gain_xp(v: int) -> void:
 
 # 테스트용 즉시 레벨업 (F4 / 모바일 DBG의 LV+)
 func debug_level_up() -> void:
-	if choosing:
+	if choosing or _run_over:
 		return
+	run.assisted = true
 	level += 1
 	xp_next = xp_for(level)
 	_pending_levels += 1
@@ -507,22 +598,26 @@ func apply_forge(target: int, recipe: Dictionary) -> void:
 		runtime.set_slot_recipe(target, recipe)
 	forge_count += 1
 	var sp := runtime.slots[mini(target, runtime.slots.size() - 1)].spell
+	if int(sp["star"]) >= SpellCompiler.MAX_STAR:
+		run.evolved |= 1 << int(sp["elements"][0])
 	last_forged_name = CardDeck.auto_name(sp)
 	_refresh_slot_icons()
 	popups.spawn_text(player.position + Vector2(0, -22), last_forged_name, Color(1.0, 0.85, 0.3))
 
 func _on_player_died() -> void:
-	_center_label.text = "쓰러졌다!  %d초 생존, %d마리 처치\nR(또는 R 버튼)로 다시 시작" % [int(elapsed), kills]
-	_center_label.visible = true
-	if autopilot:
+	if flow:
+		_end_run(false)
+	elif autopilot:
 		restart() # 자동 테스트 중에는 바로 재시작
 
 func set_god(on: bool) -> void:
 	player.god = on
+	if on and not lab:
+		run.assisted = true
 
 func toggle_pause() -> void:
-	if choosing:
-		return # 카드 고르는 중에는 일시정지 토글 금지
+	if choosing or screens.page != RunScreens.Page.NONE:
+		return # 카드 고르는 중이나 탑·결과 화면에서는 일시정지 토글 금지
 	get_tree().paused = not get_tree().paused
 	_center_label.text = "일시정지"
 	_center_label.visible = get_tree().paused
@@ -550,7 +645,12 @@ func _process(delta: float) -> void:
 	_combo_t -= delta
 	if _combo_t <= 0.0:
 		_combo = 0
-	if not player.dead:
+	if _run_over:
+		if _result_t > 0.0:
+			_result_t -= delta
+			if _result_t <= 0.0:
+				_open_result(run)
+	elif not player.dead:
 		elapsed += delta
 		if spawning:
 			_spawn_enemies(delta)
@@ -637,7 +737,7 @@ func _tick_boss(hp_mult: float) -> void:
 	if enemies.spawn(bt, _spawn_point(), MonsterData.BOSS_HP * hp_mult / type_hp, MonsterData.Rank.BOSS):
 		_rage_n = 0
 		_rage_t = elapsed + MonsterData.RAGE_AFTER
-		popups.spawn_text(player.position + Vector2(0, -34), "보스 등장: " + str(MonsterData.TYPES[bt]["name"]), Color(1.0, 0.4, 0.5))
+		popups.spawn_text(player.position + Vector2(0, -34), ("마지막 보스: " if run.bosses == Progress.FINAL_BOSS - 1 else "보스 등장: ") + str(MonsterData.TYPES[bt]["name"]), Color(1.0, 0.4, 0.5))
 
 # 시간에 따라 등장 몬스터가 늘어난다: 좀비 → 들개(20초) → 궁수(1분) → 임프(1분 40초) → 골렘(2분 30초) → 서리 정령(3분)
 func _roll_type() -> int:
@@ -676,12 +776,13 @@ func _spawn_point() -> Vector2:
 	return p.clamp(arena_rect.position + Vector2(4, 4), arena_rect.end - Vector2(4, 4))
 
 func burst_spawn(n: int) -> void:
+	run.assisted = true
 	for i in range(n):
 		enemies.spawn(EnemyManager.Type.GRUNT, _spawn_point())
 
 func _unhandled_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
-	if mb and mb.pressed and not choosing:
+	if mb and mb.pressed and not choosing and screens.page == RunScreens.Page.NONE:
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			zoom_by(1)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -776,6 +877,14 @@ func _build_hud() -> void:
 	touch.levelup_pressed.connect(debug_level_up)
 	touch.zoom_step.connect(zoom_by)
 	player.touch = touch
+
+	# 탑·결과 화면: 전투 HUD는 덮고, 오른쪽 위 버튼(화면 모드·전체화면·실험실)은 그 위에 남긴다
+	screens = RunScreens.new()
+	root.add_child(screens)
+	screens.play_pressed.connect(restart)
+	screens.tower_pressed.connect(func():
+		restart()
+		open_tower())
 
 	# 화면 모드 전환 버튼 (두 모드 모두 오른쪽 위에 표시)
 	_mode_button = Button.new()
@@ -973,6 +1082,10 @@ func toggle_lab() -> void:
 func enter_lab() -> void:
 	if lab or choosing:
 		return
+	_settle(true) # 진행 중이던 판은 여기서 끝난다
+	_run_over = true
+	_result_t = 0.0
+	screens.close()
 	lab = true
 	_lab_saved = {"spawning": spawning, "leveling": leveling, "god": player.god, "autopilot": player.autopilot}
 	spawning = false
@@ -1007,6 +1120,8 @@ func exit_lab() -> void:
 	lab_dummy = null
 	_apply_mode_ui()
 	restart()
+	if flow:
+		open_tower()
 
 func _on_lab_recipe(recipe: Dictionary) -> void:
 	if not lab:

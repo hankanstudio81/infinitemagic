@@ -21,6 +21,7 @@
   - `Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/spell_compiler_test.tscn`
   - `Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/combo_scenario_test.tscn`
   - `Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/progression_test.tscn`
+  - `Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/run_flow_test.tscn`
   - `Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/arena_smoke_test.tscn`
   - 성능 측정(결과 출력만, 실패 없음): `Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/perf_bench.tscn`
   - 한 번에: `tools

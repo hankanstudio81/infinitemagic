@@ -21,14 +21,13 @@ const F := SpellCompiler.Form
 const MOD_IDS := ["split", "echo", "power", "enlarge", "haste", "extend", "pierce", "bounce", "homing", "blood_pact",
 	"on_hit", "on_kill", "on_expire", "periodic"]
 const MOD_SHORT := {"split": "분열", "echo": "메아리", "power": "강화", "enlarge": "확대", "haste": "가속", "extend": "연장",
-	"pierce": "관통", "bounce": "튕김", "homing": "유도", "blood_pact": "피의계약",
+	"pierce": "관통", "bounce": "튕김", "homing": "유도", "blood_pact": "혈계약",
 	"on_hit": "적중시", "on_kill": "처치시", "on_expire": "소멸시", "periodic": "매초"}
 const TRIGGER_IDS := ["on_hit", "on_kill", "on_expire", "periodic"]
 const EL_COLOR := Color("5ce1e6")
-const FORM_COLOR := Color("c77dff")
+const FORM_COLOR := Color("c79bff")
 const MOD_COLOR := Color("80ed99")
 const TRIG_COLOR := Color("ff6b6b")
-const GOLD := Color(1.0, 0.85, 0.3)
 
 var elements: Array[int] = [E.FIRE]
 var form := F.ARROW
@@ -61,12 +60,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 	_panel = PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.03, 0.1, 0.88)
-	sb.border_color = Color(1, 1, 1, 0.2)
-	sb.border_width_top = 1
-	sb.set_content_margin_all(5)
-	_panel.add_theme_stylebox_override("panel", sb)
+	_panel.add_theme_stylebox_override("panel", UiTheme.thin())
 	add_child(_panel)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -76,13 +70,13 @@ func _ready() -> void:
 
 	var head := HBoxContainer.new()
 	_col.add_child(head)
-	_name = _label(12, GOLD)
+	_name = _label(12, UiTheme.GOLD)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.clip_text = true
 	head.add_child(_name)
-	_dps = _label(11, Color("7fdbff"))
+	_dps = _label(10, UiTheme.CYAN)
 	head.add_child(_dps)
-	_stats = _label(9, Color("fff3b0"))
+	_stats = _label(10, UiTheme.TEXT)
 	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_col.add_child(_stats)
 	_tags = RichTextLabel.new()
@@ -90,7 +84,6 @@ func _ready() -> void:
 	_tags.fit_content = true
 	_tags.scroll_active = false
 	_tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tags.add_theme_font_size_override("normal_font_size", 9)
 	_col.add_child(_tags)
 
 	_base_grid = _grid()
@@ -130,7 +123,7 @@ func _ready() -> void:
 	_col.add_child(_ctrl)
 	_ctrl.add_child(_small_btn("원소★-", func(): set_ranks(el_rank - 1, form_rank)))
 	_ctrl.add_child(_small_btn("원소★+", func(): set_ranks(el_rank + 1, form_rank)))
-	_star_label = _label(11, GOLD)
+	_star_label = _label(10, UiTheme.GOLD)
 	_star_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_ctrl.add_child(_star_label)
 	_ctrl.add_child(_small_btn("형태★-", func(): set_ranks(el_rank, form_rank - 1)))
@@ -144,10 +137,7 @@ func _ready() -> void:
 # ---------------------------------------------------------------- 위젯
 func _label(fs: int, c: Color) -> Label:
 	var l := Label.new()
-	l.add_theme_font_size_override("font_size", fs)
-	l.add_theme_color_override("font_color", c)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", 2)
+	UiTheme.text(l, fs, c)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -165,16 +155,23 @@ func _button(text: String, accent: Color) -> Button:
 	b.clip_text = true
 	b.custom_minimum_size = Vector2(0, 40) # 모바일 최소 터치 높이
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 10)
-	b.add_theme_color_override("font_color", accent.lerp(Color.WHITE, 0.35))
+	UiTheme.text(b, 10, accent.lerp(Color.WHITE, 0.35))
+	_set_on(b, false)
 	return b
+
+# 켜진 버튼은 금테 (좌우 여백이 좁은 버튼이라 테마 기본 대신 여기서 정한다)
+func _set_on(b: Button, on: bool) -> void:
+	var s := UiTheme.toggle(on)
+	b.add_theme_stylebox_override("normal", s)
+	b.add_theme_stylebox_override("hover", s)
 
 func _small_btn(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(40, 40)
-	b.add_theme_font_size_override("font_size", 9)
+	UiTheme.text(b, 10, UiTheme.TEXT)
+	_set_on(b, false)
 	b.pressed.connect(cb)
 	return b
 
@@ -296,9 +293,9 @@ func _refresh(sp: Dictionary) -> void:
 	for e in range(6):
 		var on := elements.has(e)
 		_el_btns[e].text = CardDeck.ELEMENT_NAMES[e] + ("①" if on and elements[0] == e else ("②" if on else ""))
-		_el_btns[e].modulate = Color.WHITE if on else Color(1, 1, 1, 0.55)
+		_set_on(_el_btns[e], on)
 	for f in range(6):
-		_form_btns[f].modulate = Color.WHITE if f == form else Color(1, 1, 1, 0.55)
+		_set_on(_form_btns[f], f == form)
 	for i in range(_chain_btns.size()):
 		var b := _chain_btns[i]
 		b.visible = i < mods.size()

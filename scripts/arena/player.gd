@@ -7,10 +7,13 @@ class_name ArenaPlayer
 extends Node2D
 
 signal died
+signal revived # 두 번째 숨 (업그레이드)
 
 const SPEED := 110.0
 const MAX_HP := 100.0
 const IFRAME := 0.5
+const REVIVE_HP := 0.3
+const REVIVE_IFRAME := 2.0
 
 # ---- 스프라이트 시트 (칸 32×27, 1줄 대기 10칸 / 2줄 이동 12칸)
 const SHEET: Texture2D = preload("res://assets/sprites/player_wizard.png")
@@ -29,6 +32,10 @@ const TINT_BLINK := Color(1.6, 1.6, 1.6, 1)    # 무적 깜빡임
 const TINT_DEAD := Color(0.55, 0.55, 0.6, 1)
 
 var radius := 7.0 # 몸통 폭 약 14px
+# 업그레이드로 바뀌는 값 (판을 시작할 때 arena가 넣는다)
+var max_hp := MAX_HP
+var speed := SPEED
+var revives := 0
 var hp := MAX_HP
 var facing := Vector2.RIGHT
 var arena_rect := Rect2(0, 0, 960, 640)
@@ -67,7 +74,7 @@ func _process(delta: float) -> void:
 		facing = dir.normalized()
 		if absf(dir.x) > 0.1:
 			_flip = dir.x < 0.0 # 위아래로만 움직일 때는 보던 방향 유지
-	position = (position + dir * SPEED * delta).clamp(arena_rect.position + Vector2(8, 8), arena_rect.end - Vector2(8, 8))
+	position = (position + dir * speed * delta).clamp(arena_rect.position + Vector2(8, 8), arena_rect.end - Vector2(8, 8))
 	_animate(delta, moving)
 
 # 타임라인을 진행하고, 그릴 칸·뒤집기·색이 바뀐 경우에만 다시 그린다.
@@ -127,6 +134,12 @@ func take_damage(amount: float) -> void:
 	_iframe = IFRAME
 	_hurt_flash = 0.15
 	if hp <= 0.0:
+		if revives > 0:
+			revives -= 1
+			hp = max_hp * REVIVE_HP
+			_iframe = REVIVE_IFRAME
+			revived.emit()
+			return
 		hp = 0.0
 		dead = true
 		_cell = Vector2i(IDLE_CELLS[0], 0) # 사망: 대기 첫 칸에서 정지, 회색 틴트
@@ -136,7 +149,7 @@ func take_damage(amount: float) -> void:
 
 func heal(amount: float) -> void:
 	if not dead:
-		hp = minf(MAX_HP, hp + amount)
+		hp = minf(max_hp, hp + amount)
 
 # 피의 계약: 체력으로 대가를 낸다. 이것 때문에 죽지는 않는다.
 func pay_blood(amount: float) -> void:

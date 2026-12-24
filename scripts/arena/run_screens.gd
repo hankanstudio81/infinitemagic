@@ -1,8 +1,9 @@
 # run_screens.gd
-# 전투 밖 화면 두 장: 탑(시작) 화면과 결과 화면. 전투가 멈춘 동안(PROCESS_MODE_ALWAYS) 열린다.
-#   탑   : 제목, 별가루·깨달음·최고 기록, [시작]
+# 전투 밖 화면: 탑(시작) 화면, 업그레이드 화면, 결과 화면. 전투가 멈춘 동안(PROCESS_MODE_ALWAYS) 열린다.
+#   탑   : 제목, 별가루·깨달음·최고 기록, [업그레이드], [시작]
+#   업그레이드 : UpgradeScreen + [뒤로] [시작]
 #   결과 : 버틴 시간, 처치, 받은 별가루, 새 깨달음, [탑으로] [다시 하기]
-# 큰 버튼은 두 화면 모두 아래쪽(엄지 닿는 곳). PC 키: Enter/Space = 시작·다시 하기, R = 다시 하기, Esc = 탑으로
+# 큰 버튼은 두 화면 모두 아래쪽(엄지 닿는 곳). PC 키: Enter/Space = 시작·다시 하기, R = 다시 하기, U = 업그레이드, Esc = 탑으로·뒤로
 # 노드는 처음 한 번만 만들고 열 때 글자만 바꾼다. 배경은 크기가 바뀔 때만 다시 그린다.
 class_name RunScreens
 extends Control
@@ -10,7 +11,7 @@ extends Control
 signal play_pressed   # 시작 / 다시 하기
 signal tower_pressed  # 탑으로
 
-enum Page { NONE, TOWER, RESULT }
+enum Page { NONE, TOWER, RESULT, UPGRADES }
 
 const ARM_DELAY := 0.5 # 조이스틱을 끌던 손가락이 떨어지며 버튼이 눌리는 오입력 방지
 const TOP_MARGIN := 58 # 오른쪽 위 화면 모드·실험실 버튼 줄 아래
@@ -38,6 +39,11 @@ var _note: Label
 var _buttons: HBoxContainer
 var _tower_btn: Button
 var _play_btn: Button
+var _gap: Control
+var _menu: HBoxContainer     # 탑 화면의 성장 메뉴 줄
+var _upgrade_btn: Button
+var upgrade_screen: UpgradeScreen
+var _progress: Progress
 var _arm_t := 0.0
 
 func _ready() -> void:
@@ -71,19 +77,28 @@ func _ready() -> void:
 	_dust_detail = _label(info, 10, UiTheme.MUTED)
 	_insight = _icon_label(info, "eye", UiTheme.CYAN)
 	_insight_list = _label(info, 10, UiTheme.MUTED)
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(gap)
+	upgrade_screen = UpgradeScreen.new()
+	col.add_child(upgrade_screen)
+	_gap = Control.new()
+	_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_gap)
 	_note = _label(col, 10, RED, true)
+
+	_menu = HBoxContainer.new()
+	_menu.add_theme_constant_override("separation", 8)
+	_menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_menu)
+	_upgrade_btn = _button(_menu, "업그레이드", 190, open_upgrades)
 
 	_buttons = HBoxContainer.new()
 	_buttons.add_theme_constant_override("separation", 8)
 	_buttons.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_buttons)
-	_tower_btn = _button("탑으로", 110, _on_tower)
-	_play_btn = _button("시작", 190, _on_play)
+	_tower_btn = _button(_buttons, "탑으로", 110, _on_tower)
+	_play_btn = _button(_buttons, "시작", 190, _on_play)
 	_play_btn.theme_type_variation = "PrimaryButton" # 주 버튼만 보라 보석색
 
 func _label(parent: Control, font_size: int, color: Color, outline := false) -> Label:
@@ -111,17 +126,18 @@ func _icon_label(parent: Control, icon: String, color: Color) -> Label:
 	l.autowrap_mode = TextServer.AUTOWRAP_OFF
 	return l
 
-func _button(text: String, width: float, cb: Callable) -> Button:
+func _button(parent: Control, text: String, width: float, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(width, 48)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
-	_buttons.add_child(b)
+	parent.add_child(b)
 	return b
 
 # ---------------------------------------------------------------- 열기 / 닫기
 func open_tower(progress: Progress) -> void:
+	_progress = progress
 	_title.text = "WIZARD TOWER\nSURVIVOR"
 	_sub.text = "최고 기록 %s   클리어 %d회" % [Progress.time_text(progress.best_time), progress.clears] \
 		if progress.runs > 0 else "보스 %d마리를 모두 쓰러뜨리고 탑을 지키세요" % Progress.FINAL_BOSS
@@ -131,8 +147,17 @@ func open_tower(progress: Progress) -> void:
 	_insight_list.text = ""
 	_note.text = "브라우저 데이터를 지우면 진행도 함께 사라집니다" if OS.has_feature("web") else ""
 	_play_btn.text = "시작"
-	_tower_btn.visible = false
+	# 살 수 있는 것이 있으면 금색 글자로 알린다
+	_upgrade_btn.add_theme_color_override("font_color", UiTheme.GOLD if progress.can_buy_any() else UiTheme.TEXT)
 	_open(Page.TOWER)
+
+func open_upgrades() -> void:
+	if page != Page.TOWER:
+		return
+	_note.text = ""
+	_tower_btn.text = "뒤로"
+	upgrade_screen.open(_progress)
+	_open(Page.UPGRADES)
 
 func open_result(progress: Progress, run: Progress.Run) -> void:
 	_title.text = "탑을 지켜냈습니다!" if run.cleared else "쓰러졌습니다"
@@ -156,7 +181,7 @@ func open_result(progress: Progress, run: Progress.Run) -> void:
 	elif progress.save_failed:
 		_note.text = "진행을 저장하지 못했습니다. 저장 공간을 확인해 주세요"
 	_play_btn.text = "다시 하기"
-	_tower_btn.visible = true
+	_tower_btn.text = "탑으로"
 	_open(Page.RESULT)
 
 # 새 깨달음을 종류별로 한 줄씩 (한글은 음절 사이에서 줄이 바뀌므로 줄을 직접 나눈다)
@@ -187,6 +212,11 @@ func _open(p: int) -> void:
 	page = p
 	for l: Label in [_dust_detail, _insight_list, _note]:
 		l.visible = l.text != ""
+	_title.visible = p != Page.UPGRADES
+	_panel.visible = p != Page.UPGRADES
+	upgrade_screen.visible = p == Page.UPGRADES
+	_menu.visible = p == Page.TOWER
+	_tower_btn.visible = p != Page.TOWER
 	_arm_t = ARM_DELAY
 	_set_armed(false)
 	visible = true
@@ -199,20 +229,21 @@ func close() -> void:
 	set_process(false)
 
 func _layout() -> void:
-	if _margin == null:
+	if upgrade_screen == null:
 		return
-	var side := maxi(12, int((size.x - 480.0) * 0.5)) # 가로 화면에서는 글이 너무 넓게 퍼지지 않게
 	var portrait := size.y > size.x
+	var side := maxi(12, int((size.x - (616.0 if page == Page.UPGRADES else 480.0)) * 0.5)) # 가로 화면에서는 글이 너무 넓게 퍼지지 않게
+	upgrade_screen.layout(size.x - side * 2, portrait)
 	_margin.add_theme_constant_override("margin_left", side)
 	_margin.add_theme_constant_override("margin_right", side)
-	_margin.add_theme_constant_override("margin_top", TOP_MARGIN + int(size.y * 0.05) if portrait else 20)
+	_margin.add_theme_constant_override("margin_top", TOP_MARGIN + int(size.y * 0.05) if portrait else (32 if page == Page.UPGRADES else 20))
 	_margin.add_theme_constant_override("margin_bottom", 36 if portrait else 14)
 	_panel.custom_minimum_size.x = minf(PANEL_W, size.x - side * 2)
 	queue_redraw()
 
 # ---------------------------------------------------------------- 배경 (열 때/크기가 바뀔 때 한 번만)
 func _draw() -> void:
-	if page != Page.TOWER:
+	if page == Page.RESULT:
 		draw_rect(Rect2(Vector2.ZERO, size), UiTheme.DIM_BG)
 		return
 	var w := size.x
@@ -224,7 +255,10 @@ func _draw() -> void:
 	for i in range(48): # 고정된 자리의 별 (난수 없이)
 		var p := Vector2(fposmod(i * 0.618034, 1.0) * w, fposmod(i * 0.381966 + i * i * 0.0137, 1.0) * h * 0.8)
 		draw_rect(Rect2(p.floor(), Vector2.ONE if i % 4 else Vector2(2, 2)), STAR_DIM if i % 3 else UiTheme.CYAN)
-	draw_texture_rect_region(TOWER, Rect2(Vector2(floorf(w * 0.12), floorf(h * (0.42 if portrait else 0.14))), MOON.size), MOON)
+	if page == Page.TOWER:
+		draw_texture_rect_region(TOWER, Rect2(Vector2(floorf(w * 0.12), floorf(h * (0.42 if portrait else 0.14))), MOON.size), MOON)
+	if page == Page.UPGRADES:
+		return # 칸이 화면을 채우므로 하늘만
 	# 먼 산 (2배로 옆으로 이어 붙임)
 	var hy := h - (150.0 if portrait else 84.0)
 	draw_rect(Rect2(0, hy + 78, w, h - hy - 78), Color("241a3a"))
@@ -246,6 +280,7 @@ func _draw() -> void:
 func _set_armed(on: bool) -> void:
 	_play_btn.disabled = not on
 	_tower_btn.disabled = not on
+	_upgrade_btn.disabled = not on
 
 func _process(delta: float) -> void:
 	_arm_t -= delta
@@ -258,7 +293,11 @@ func _on_play() -> void:
 		play_pressed.emit()
 
 func _on_tower() -> void:
-	if page == Page.RESULT and _arm_t <= 0.0:
+	if _arm_t > 0.0:
+		return
+	if page == Page.UPGRADES:
+		open_tower(_progress)
+	elif page == Page.RESULT:
 		tower_pressed.emit()
 
 func _input(event: InputEvent) -> void:
@@ -270,11 +309,16 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled() # 나머지 전투 단축키는 막는다
 	if not k.pressed or k.echo:
 		return
+	if page == Page.UPGRADES:
+		upgrade_screen.handle_key(k.physical_keycode)
 	match k.physical_keycode:
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			_on_play()
 		KEY_R:
 			if page == Page.RESULT:
 				_on_play()
+		KEY_U:
+			if page == Page.TOWER and _arm_t <= 0.0:
+				open_upgrades()
 		KEY_ESCAPE:
 			_on_tower()

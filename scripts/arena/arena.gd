@@ -29,6 +29,9 @@ var progress_path := Progress.SAVE_PATH # 테스트에서는 다른 파일로 �
 var progress := Progress.new()
 var run := Progress.Run.new()
 var screens: RunScreens
+var _heal_mult := 1.0    # 업그레이드 '회복'
+var _xp_mult := 1.0      # 업그레이드 '배움'
+var _xp_part := 0.0      # 배움으로 생긴 1 미만의 경험치 (다음에 합친다)
 var _run_over := false   # 이번 판 정산이 끝남 (이후 처치·시간은 세지 않는다)
 var _result_t := 0.0     # 결과 화면이 열릴 때까지 남은 시간
 const RESULT_DELAY := 0.9
@@ -138,6 +141,7 @@ func _ready() -> void:
 	if flow:
 		progress.load_file(progress_path)
 	_begin_run()
+	player.hp = player.max_hp
 	if _levelup_on_start:
 		debug_level_up.call_deferred()
 	if _lab_on_start:
@@ -241,6 +245,7 @@ func _build_world() -> void:
 	runtime.overload_maxed.connect(_on_overload_maxed)
 	enemies.enemy_killed.connect(_on_enemy_killed)
 	player.died.connect(_on_player_died)
+	player.revived.connect(_on_player_revived)
 	for n in [ground, enemies, runtime, player, vfx, popups, gems]:
 		n.process_mode = Node.PROCESS_MODE_PAUSABLE
 
@@ -271,10 +276,12 @@ func set_mode(m: int, save := true) -> void:
 	_apply_mode_ui()
 	var page := screens.page
 	restart()
-	if page == RunScreens.Page.TOWER:
-		open_tower()
-	elif page == RunScreens.Page.RESULT: # 결과를 보던 중이면 같은 결과를 새 화면 크기로
+	if page == RunScreens.Page.RESULT: # 결과를 보던 중이면 같은 결과를 새 화면 크기로
 		_open_result(_shown_run)
+	elif page != RunScreens.Page.NONE:
+		open_tower()
+		if page == RunScreens.Page.UPGRADES:
+			screens.open_upgrades()
 
 # ---------------------------------------------------------------- 카메라 줌
 # PC: 마우스 휠 / + - 키 / 0 기본값, 모바일: 두 손가락 핀치. 모드별로 저장된다.
@@ -374,7 +381,6 @@ func restart() -> void:
 	runtime.clear_all()
 	vfx.clear_all()
 	popups.clear_all()
-	player.hp = ArenaPlayer.MAX_HP
 	player.dead = false
 	get_tree().paused = false
 	player.position = arena_rect.get_center()
@@ -385,6 +391,7 @@ func restart() -> void:
 	_center_label.visible = false
 	_reset_progress()
 	_begin_run()
+	player.hp = player.max_hp
 	set_loadout(loadout_index)
 	if lab: # 실험실 중 화면 모드 전환 등으로 재시작되면 실험실 상태로 복구
 		spawning = false
@@ -401,6 +408,22 @@ func _begin_run() -> void:
 	runtime.reset_counters()
 	_run_over = lab # 실험실은 판이 아니다
 	_result_t = 0.0
+	_apply_upgrades()
+
+# 산 업그레이드를 판이 시작될 때 한 번만 읽어 변수에 넣는다. 실험실과 테스트에서는 전부 기본값
+func _apply_upgrades() -> void:
+	player.max_hp = ArenaPlayer.MAX_HP + _upgrade("hp")
+	player.speed = ArenaPlayer.SPEED * (1.0 + _upgrade("speed"))
+	player.revives = int(_upgrade("revive"))
+	runtime.power_mult = 1.0 + _upgrade("power")
+	gems.magnet_radius = XpGems.BASE_MAGNET * (1.0 + _upgrade("magnet"))
+	_heal_mult = 1.0 + _upgrade("heal")
+	_xp_mult = 1.0 + _upgrade("learn")
+	_xp_part = 0.0
+	shards = int(_upgrade("supply"))
+
+func _upgrade(id: String) -> float:
+	return Upgrades.amount(id, progress.upgrade_level(id)) if flow and not lab else 0.0
 
 # 아직 안 준 별가루·깨달음을 지급하고 저장한다 (보스 처치, 판 종료, 앱이 뒤로 갈 때)
 func _settle(finished := false) -> void:
@@ -459,7 +482,7 @@ func _on_enemy_killed(pos: Vector2, type: int, rank: int = 0) -> void:
 	if rank == MonsterData.Rank.BOSS:
 		add_shake(6.0)
 		popups.spawn_text(pos + Vector2(0, -30), "보스 처치!", Color(1.0, 0.85, 0.3))
-	player.heal(MonsterData.KILL_HEAL[rank])
+	player.heal(MonsterData.KILL_HEAL[rank] * _heal_mult)
 	if leveling:
 		gems.drop(pos, int(GEM_VALUE.get(type, MonsterData.TYPES[type].get("xp", 1))) * int(MonsterData.RANK_DATA[rank]["xp"]))
 
@@ -501,7 +524,10 @@ func _reset_progress() -> void:
 func _gain_xp(v: int) -> void:
 	if not leveling or _run_over:
 		return
-	xp += v
+	_xp_part += v * _xp_mult
+	var whole := int(_xp_part + 0.0001)
+	_xp_part -= whole
+	xp += whole
 	while xp >= xp_next:
 		xp -= xp_next
 		level += 1
@@ -609,6 +635,10 @@ func apply_forge(target: int, recipe: Dictionary) -> void:
 	_refresh_slot_icons()
 	popups.spawn_text(player.position + Vector2(0, -22), last_forged_name, Color(1.0, 0.85, 0.3))
 
+func _on_player_revived() -> void:
+	add_shake(6.0)
+	popups.spawn_text(player.position + Vector2(0, -26), "두 번째 숨!", UiTheme.CYAN)
+
 func _on_player_died() -> void:
 	if flow:
 		_end_run(false)
@@ -679,7 +709,7 @@ func _check_screenshot() -> void:
 
 func _update_bars() -> void:
 	hud_bars.set_level(level, float(xp) / float(xp_next))
-	hud_bars.set_hp(player.hp, ArenaPlayer.MAX_HP, player.god)
+	hud_bars.set_hp(player.hp, player.max_hp, player.god)
 	hud_bars.set_run(elapsed, kills)
 	hud_bars.set_combo(_combo)
 	if SpellRuntime.SHOW_OVERLOAD:
@@ -1058,7 +1088,8 @@ func enter_lab() -> void:
 	popups.clear_all()
 	gems.clear_all()
 	player.dead = false
-	player.hp = ArenaPlayer.MAX_HP
+	_apply_upgrades() # lab이 켜졌으므로 기본값으로
+	player.hp = player.max_hp
 	player.position = arena_rect.get_center()
 	player.locked = true
 	player.autopilot = false

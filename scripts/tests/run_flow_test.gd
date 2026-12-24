@@ -26,6 +26,8 @@ func _ready() -> void:
 	await _case_boss_saved()
 	await _case_clear()
 	await _case_no_reward()
+	_case_upgrade_shop()
+	await _case_upgrade_effects()
 	await _case_layout()
 	_wipe()
 	print("\nRUN FLOW RESULT: %d passed, %d failed" % [_passes, _fails])
@@ -229,6 +231,92 @@ func _case_no_reward() -> void:
 	arena.restart()
 	_expect(not arena.run.assisted, "다음 판은 다시 정상")
 
+func _case_upgrade_shop() -> void:
+	print("\n[업그레이드 사고 내리기]")
+	var steps := 0
+	var total := 0
+	for d in Upgrades.DEFS:
+		for c: int in d["costs"]:
+			steps += 1
+			total += c
+	_expect(Upgrades.DEFS.size() == 8 and steps == 27 and total == 5500, "8종 27단계, 합계 5,500 (%d, %d)" % [steps, total])
+	_wipe()
+	var p := _saved()
+	p.stardust = 159
+	_expect(p.buy_upgrade("hp") and p.stardust == 99 and p.upgrade_level("hp") == 1, "체력 1단계 = 60")
+	_expect(not p.buy_upgrade("hp") and p.stardust == 99, "별가루가 모자라면 못 삼 (다음 100)")
+	var q := _saved()
+	_expect(q.stardust == 99 and q.upgrade_level("hp") == 1, "사자마자 저장")
+	_expect(q.refund_upgrade("hp") and q.stardust == 159 and not q.refund_upgrade("hp"), "내리면 전부 돌려받고 0단계 아래로는 못 내림")
+	q.stardust = 5500
+	for d in Upgrades.DEFS:
+		while q.buy_upgrade(d["id"]):
+			pass
+	_expect(q.stardust == 0 and not q.can_buy_any(), "5,500으로 전부 구매")
+	for d in Upgrades.DEFS:
+		while q.refund_upgrade(d["id"]):
+			pass
+	_expect(q.stardust == 5500, "전부 내리면 5,500 그대로")
+	q._cfg.set_value("wallet", "upgrades", {"hp": 99, "gone": 3})
+	q._cfg.save(PATH)
+	_expect(_saved().upgrade_level("hp") == 5 and _saved().upgrades.size() == 1, "저장값이 범위를 벗어나면 고쳐서 읽음")
+
+func _case_upgrade_effects() -> void:
+	print("\n[업그레이드 화면과 전투 적용]")
+	var s := arena.screens
+	arena.progress.stardust = 10000
+	arena.progress.upgrades.clear()
+	arena.restart()
+	arena.open_tower()
+	await _armed()
+	await _tap(s._upgrade_btn)
+	_expect(s.page == RunScreens.Page.UPGRADES and s.upgrade_screen.visible, "탑 → 업그레이드 화면")
+	arena.set_mode(DisplayMode.Mode.MOBILE, false)
+	_expect(s.page == RunScreens.Page.UPGRADES, "화면 모드를 바꿔도 유지")
+	await _armed()
+	await _tap(s.upgrade_screen._cells[1].button)
+	await _tap(s.upgrade_screen._up)
+	_expect(arena.progress.upgrade_level("power") == 1 and arena.progress.stardust == 9920, "칸을 눌러 고르고 올리기")
+	await _tap(s.upgrade_screen._down)
+	_expect(arena.progress.upgrade_level("power") == 0 and arena.progress.stardust == 10000, "내리기")
+	for d in Upgrades.DEFS:
+		while arena.progress.buy_upgrade(d["id"]):
+			pass
+	await _tap(s._tower_btn)
+	_expect(s.page == RunScreens.Page.TOWER, "뒤로 → 탑")
+	await _armed()
+	await _tap(s._play_btn)
+	var pl := arena.player
+	_expect(pl.max_hp == 150.0 and pl.hp == 150.0 and is_equal_approx(pl.speed, ArenaPlayer.SPEED * 1.09), "체력 150, 이동 +9%")
+	_expect(is_equal_approx(arena.gems.magnet_radius, XpGems.BASE_MAGNET * 1.6) and arena.shards == 3, "자석 +60%, 조각 3개로 시작")
+	arena.runtime.set_loadout([])
+	arena.enemies.spawn(EnemyManager.Type.BRUTE, pl.position + Vector2(150, 0), 100.0)
+	var en := arena.enemies.last_spawned
+	var hp := en.hp
+	var spell := SpellCompiler.compile(SpellPresets.recipe([SpellCompiler.Element.SHADOW], SpellCompiler.Form.ARROW, []))
+	arena.runtime._hit(spell, en, 100.0, Vector2.RIGHT, 0, false, null)
+	_expect(is_equal_approx(hp - en.hp, 115.0), "피해 +15%% (100 → %.1f)" % (hp - en.hp))
+	arena.level = 50 # 레벨업으로 멈추지 않게
+	arena.xp_next = 100000
+	arena.xp = 0
+	for i in range(100):
+		arena._gain_xp(1)
+	_expect(arena.xp == 112, "경험치 +12%% (100 → %d)" % arena.xp)
+	pl.hp = 50.0
+	_kill(MonsterData.Rank.CHAMPION)
+	_expect(is_equal_approx(pl.hp, 50.0 + MonsterData.KILL_HEAL[1] * 1.6), "챔피언 처치 회복 +60%")
+	pl._iframe = 0.0
+	pl.take_damage(9999.0)
+	_expect(not pl.dead and pl.hp == 45.0, "두 번째 숨: 체력 30%로 부활")
+	pl._iframe = 0.0
+	pl.take_damage(9999.0)
+	_expect(pl.dead, "부활은 한 판에 한 번")
+	arena.restart()
+	_expect(pl.revives == 1, "다음 판에는 다시 1번")
+	arena.enter_lab()
+	_expect(pl.max_hp == 100.0 and arena.runtime.power_mult == 1.0, "실험실에서는 업그레이드 없음")
+	arena.exit_lab()
+
 # 가장 긴 결과(깨달음 20개)도 두 화면 모드에서 잘리지 않고 버튼이 40px 이상인지
 func _case_layout() -> void:
 	print("\n[배치]")
@@ -254,4 +342,15 @@ func _case_layout() -> void:
 		var view := Rect2(Vector2.ZERO, s.get_viewport_rect().size)
 		_expect(view.encloses(s._title.get_global_rect()) and view.encloses(s._play_btn.get_global_rect()) and view.encloses(s._tower_btn.get_global_rect()),
 			"%s: 제목과 버튼이 화면 안 (%s)" % [DisplayMode.mode_name(m), view.size])
+		s.close()
+		arena.open_tower()
+		s.open_upgrades()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var inside := view.encloses(s._play_btn.get_global_rect()) and view.encloses(s.upgrade_screen.get_global_rect())
+		var overlap := s.upgrade_screen.get_global_rect().intersects(s._play_btn.get_global_rect())
+		for c in s.upgrade_screen._cells:
+			inside = inside and view.encloses(c.button.get_global_rect()) and c.button.size.y >= 40.0
+			overlap = overlap or c.button.get_global_rect().intersects(arena._mode_button.get_global_rect())
+		_expect(inside and not overlap, "%s: 업그레이드 칸·버튼이 화면 안, 겹침 없음" % DisplayMode.mode_name(m))
 		_expect(s._play_btn.size.y >= 40.0 and s._tower_btn.size.y >= 40.0, "%s: 버튼 높이 40px 이상" % DisplayMode.mode_name(m))

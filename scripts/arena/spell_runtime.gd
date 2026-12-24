@@ -94,6 +94,7 @@ var enemies: EnemyManager
 var vfx: VfxPool
 var popups: DamagePopups
 var arena_rect := Rect2(0, 0, 960, 640)
+var power_mult := 1.0 # 업그레이드 '위력' (적중 피해에 한 번만 곱한다. 연쇄·반응 폭발은 이 값에서 이어진다)
 
 var slots: Array[Slot] = []
 var active_count := 0
@@ -625,6 +626,7 @@ func _update_orbiter(o: SpellObj, delta: float) -> void:
 func _hit(spell: Dictionary, en: EnemyManager.Enemy, dmg: float, dir: Vector2, depth: int, allow_chain: bool, src: SpellObj) -> void:
 	if not en.alive:
 		return
+	dmg *= power_mult
 	var elements: Array = spell["elements"]
 	var pos: Vector2 = en.pos
 	var projectile := src != null and src.kind == Kind.PROJECTILE

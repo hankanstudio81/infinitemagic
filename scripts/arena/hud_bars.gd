@@ -59,7 +59,7 @@ func set_level(level: int, xp_ratio: float) -> void:
 
 func set_hp(hp: float, max_hp: float, god: bool) -> void:
 	var v := maxi(0, ceili(hp))
-	if v == _hp and god == _god:
+	if v == _hp and god == _god and int(max_hp) == _hp_max:
 		return
 	_hp = v
 	_hp_max = int(max_hp)

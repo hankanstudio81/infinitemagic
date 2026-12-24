@@ -6,6 +6,7 @@ $suites = @(
     "res://scenes/tests/spell_compiler_test.tscn",
     "res://scenes/tests/combo_scenario_test.tscn",
     "res://scenes/tests/progression_test.tscn",
+    "res://scenes/tests/run_flow_test.tscn",
     "res://scenes/tests/arena_smoke_test.tscn"
 )
 & $godot --headless --path $root --import *> $null

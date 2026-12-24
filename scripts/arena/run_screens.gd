@@ -14,21 +14,20 @@ enum Page { NONE, TOWER, RESULT }
 
 const ARM_DELAY := 0.5 # 조이스틱을 끌던 손가락이 떨어지며 버튼이 눌리는 오입력 방지
 const TOP_MARGIN := 58 # 오른쪽 위 화면 모드·실험실 버튼 줄 아래
-const GOLD := Color(1.0, 0.85, 0.3)
-const PINK := Color(1.0, 0.84, 0.88)
-const CYAN := Color(0.5, 0.86, 1.0)
-const DIM := Color(1.0, 1.0, 1.0, 0.7)
+const PANEL_W := 300.0
+const STAR_DIM := Color(0.7, 0.62, 0.9, 0.7)
 const RED := Color(1.0, 0.5, 0.5)
-const SKY := Color(0.05, 0.03, 0.12)
-const RESULT_BG := Color(0.03, 0.01, 0.08, 0.92)
-const STONE := Color(0.13, 0.09, 0.24)
-const STONE_LIGHT := Color(0.19, 0.14, 0.33)
-const ACCENT := Color(0.42, 0.25, 0.68)
-const WINDOW := Color(1.0, 0.8, 0.35)
+const SKY: Array[Color] = [Color("0b0716"), Color("100a1e"), Color("150e28"), Color("1b1332")] # 위에서 아래로 네 띠
+const TOWER: Texture2D = preload("res://assets/sprites/ui/tower.png") # 칸 배치는 art/ui/tower_sheet.py
+const TOWER_TOP := Rect2(0, 0, 88, 112)
+const TOWER_BODY := Rect2(0, 112, 88, 32)
+const MOON := Rect2(88, 0, 40, 40)
+const HILLS := Rect2(88, 40, 40, 40)
 
 var page: int = Page.NONE
 
 var _margin: MarginContainer
+var _panel: PanelContainer
 var _title: Label
 var _sub: Label
 var _dust: Label
@@ -58,17 +57,25 @@ func _ready() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_margin.add_child(col)
 
-	_title = _label(col, 22, PINK)
-	_sub = _label(col, 12, Color.WHITE)
-	_dust = _label(col, 15, GOLD)
-	_dust_detail = _label(col, 10, DIM)
-	_insight = _label(col, 15, CYAN)
-	_insight_list = _label(col, 10, DIM)
+	_title = _label(col, 24, UiTheme.GOLD, true)
+	_panel = PanelContainer.new()
+	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_panel)
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 4)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(info)
+	_sub = _label(info, 12, UiTheme.TEXT)
+	_dust = _icon_label(info, "star", UiTheme.GOLD)
+	_dust_detail = _label(info, 10, UiTheme.MUTED)
+	_insight = _icon_label(info, "eye", UiTheme.CYAN)
+	_insight_list = _label(info, 10, UiTheme.MUTED)
 	var gap := Control.new()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
-	_note = _label(col, 10, RED)
+	_note = _label(col, 10, RED, true)
 
 	_buttons = HBoxContainer.new()
 	_buttons.add_theme_constant_override("separation", 8)
@@ -77,22 +84,31 @@ func _ready() -> void:
 	col.add_child(_buttons)
 	_tower_btn = _button("탑으로", 110, _on_tower)
 	_play_btn = _button("시작", 190, _on_play)
-	# 주 버튼은 색을 채워 눈에 띄게
-	_fill(_play_btn, "normal", ACCENT)
-	_fill(_play_btn, "hover", ACCENT.lightened(0.12))
-	_fill(_play_btn, "pressed", ACCENT.darkened(0.2))
-	_fill(_play_btn, "disabled", ACCENT.darkened(0.45))
+	_play_btn.theme_type_variation = "PrimaryButton" # 주 버튼만 보라 보석색
 
-func _label(parent: Control, font_size: int, color: Color) -> Label:
+func _label(parent: Control, font_size: int, color: Color, outline := false) -> Label:
 	var l := Label.new()
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", 3)
+	UiTheme.text(l, font_size, color, outline)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
+	return l
+
+# 아이콘 + 글자 한 줄 (가운데)
+func _icon_label(parent: Control, icon: String, color: Color) -> Label:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	var t := TextureRect.new()
+	t.texture = UiTheme.icon(icon)
+	t.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(t)
+	var l := _label(row, 12, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
 	return l
 
 func _button(text: String, width: float, cb: Callable) -> Button:
@@ -100,20 +116,13 @@ func _button(text: String, width: float, cb: Callable) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(width, 48)
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 15)
 	b.pressed.connect(cb)
 	_buttons.add_child(b)
 	return b
 
-func _fill(b: Button, state: String, color: Color) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = color
-	sb.set_corner_radius_all(3)
-	b.add_theme_stylebox_override(state, sb)
-
 # ---------------------------------------------------------------- 열기 / 닫기
 func open_tower(progress: Progress) -> void:
-	_title.text = "WIZARD TOWER SURVIVOR"
+	_title.text = "WIZARD TOWER\nSURVIVOR"
 	_sub.text = "최고 기록 %s   클리어 %d회" % [Progress.time_text(progress.best_time), progress.clears] \
 		if progress.runs > 0 else "보스 %d마리를 모두 쓰러뜨리고 탑을 지키세요" % Progress.FINAL_BOSS
 	_dust.text = "별가루 %d" % progress.stardust
@@ -198,29 +207,40 @@ func _layout() -> void:
 	_margin.add_theme_constant_override("margin_right", side)
 	_margin.add_theme_constant_override("margin_top", TOP_MARGIN + int(size.y * 0.05) if portrait else 20)
 	_margin.add_theme_constant_override("margin_bottom", 36 if portrait else 14)
+	_panel.custom_minimum_size.x = minf(PANEL_W, size.x - side * 2)
 	queue_redraw()
 
 # ---------------------------------------------------------------- 배경 (열 때/크기가 바뀔 때 한 번만)
 func _draw() -> void:
 	if page != Page.TOWER:
-		draw_rect(Rect2(Vector2.ZERO, size), RESULT_BG)
+		draw_rect(Rect2(Vector2.ZERO, size), UiTheme.DIM_BG)
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), SKY)
-	for i in range(40): # 고정된 자리의 별 (난수 없이)
-		var p := Vector2(fposmod(i * 0.618034, 1.0) * size.x, fposmod(i * 0.381966 + i * i * 0.0137, 1.0) * size.y * 0.8)
-		draw_rect(Rect2(p.floor(), Vector2.ONE if i % 4 else Vector2(2, 2)), DIM if i % 3 else CYAN)
-	var cx := floorf(size.x * 0.5)
-	var base := size.y
-	var top := floorf(size.y * 0.52)
-	draw_rect(Rect2(cx - 34, top, 68, base - top), STONE)
-	draw_rect(Rect2(cx - 34, top, 10, base - top), STONE_LIGHT)
-	draw_rect(Rect2(cx - 42, top - 10, 84, 14), STONE_LIGHT)
-	for i in range(4):
-		draw_rect(Rect2(cx - 42 + i * 24, top - 18, 12, 8), STONE_LIGHT)
-	var y := top + 22.0
-	while y < base - 110.0: # 버튼 뒤에는 창문을 그리지 않는다
-		draw_rect(Rect2(cx - 5, y, 10, 14), WINDOW)
-		y += 46.0
+	var w := size.x
+	var h := size.y
+	var portrait := h > w
+	for i in range(SKY.size()):
+		var y0 := floorf(h * i / SKY.size())
+		draw_rect(Rect2(0, y0, w, h - y0), SKY[i])
+	for i in range(48): # 고정된 자리의 별 (난수 없이)
+		var p := Vector2(fposmod(i * 0.618034, 1.0) * w, fposmod(i * 0.381966 + i * i * 0.0137, 1.0) * h * 0.8)
+		draw_rect(Rect2(p.floor(), Vector2.ONE if i % 4 else Vector2(2, 2)), STAR_DIM if i % 3 else UiTheme.CYAN)
+	draw_texture_rect_region(TOWER, Rect2(Vector2(floorf(w * 0.12), floorf(h * (0.42 if portrait else 0.14))), MOON.size), MOON)
+	# 먼 산 (2배로 옆으로 이어 붙임)
+	var hy := h - (150.0 if portrait else 84.0)
+	draw_rect(Rect2(0, hy + 78, w, h - hy - 78), Color("241a3a"))
+	var hx := 0.0
+	while hx < w:
+		draw_texture_rect_region(TOWER, Rect2(Vector2(hx, hy), HILLS.size * 2.0), HILLS)
+		hx += HILLS.size.x * 2.0
+	# 탑: 세로 화면은 2배로 가운데 / 가로 화면은 글과 겹치지 않게 오른쪽
+	var s := 2.0
+	var at := Vector2(floorf(w * 0.5 - TOWER_TOP.size.x * s * 0.5), floorf(h * 0.44)) if portrait \
+		else Vector2(w - TOWER_TOP.size.x * s - 14.0, floorf(h * 0.2))
+	draw_texture_rect_region(TOWER, Rect2(at, TOWER_TOP.size * s), TOWER_TOP)
+	var y := at.y + TOWER_TOP.size.y * s
+	while y < h:
+		draw_texture_rect_region(TOWER, Rect2(Vector2(at.x, y), TOWER_BODY.size * s), TOWER_BODY)
+		y += TOWER_BODY.size.y * s
 
 # ---------------------------------------------------------------- 입력
 func _set_armed(on: bool) -> void:

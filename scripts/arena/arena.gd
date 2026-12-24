@@ -5,11 +5,11 @@
 #   탑(시작) 화면 → 전투 → 쓰러지거나 8번째 보스를 잡으면 결과 화면 → 별가루·깨달음 저장 (flow, Progress, RunScreens).
 # 모든 하위 시스템은 코드로 조립한다 (씬 파일은 루트 노드 하나).
 #
-# 게임 내 텍스트는 한글. 폰트는 UiFont가 고른다 (웹은 assets/fonts에 한글 폰트 파일이 있어야 보인다).
+# 게임 내 텍스트는 한글. 폰트는 UiFont(도트 폰트), 모양은 UiTheme.
 # 조작: WASD/방향키 이동 · 1/2/3 슬롯 켜기/끄기 · Tab 로드아웃 변경 · R 재시작
 # 화면 모드: F2 또는 오른쪽 위 MODE 버튼으로 모바일(세로·터치) ↔ 일반(가로·키보드) 전환
 # 테스트용: F1 디버그 HUD · G 무적 · P 일시정지 · F3 적 100마리 소환 · F4 즉시 레벨업
-# (모바일은 하단 LOAD/R/DBG 버튼, DBG를 켜면 GOD/II/+100/LV+ 버튼 줄이 열린다)
+# (모바일은 하단 책/화살표/톱니 버튼, 톱니를 켜면 무적/일시정지/+100/LV+ 버튼 줄이 열린다)
 class_name Arena
 extends Node2D
 
@@ -107,8 +107,7 @@ var _shake := 0.0
 var _hud_label: Label
 var _help_label: Label
 var _center_label: Label
-var _slot_icons: Array[TextureRect] = []
-var _slot_box: HBoxContainer
+var _slot_bar: SlotBar
 var touch: TouchControls
 var _hud_t := 0.0
 var debug_hud := false
@@ -331,28 +330,30 @@ func _apply_mode_ui() -> void:
 		_help_label.text = HELP_TOUCH if is_mobile() else HELP_KEYS
 		_layout_help()
 	if _mode_button:
-		_mode_button.text = "PC" if is_mobile() else "MOB"
+		_mode_button.icon = UiTheme.icon("monitor" if is_mobile() else "phone")
 	if _fs_button:
 		_fs_button.visible = not is_mobile() and not OS.has_feature("mobile")
 	if _lab_button:
-		var right := -52.0 if not (_fs_button and _fs_button.visible) else -96.0
+		var right := -50.0 if not (_fs_button and _fs_button.visible) else -94.0
 		_lab_button.offset_right = right
-		_lab_button.offset_left = right - 44.0
-		_lab_button.text = "전투" if lab else "실험실"
+		_lab_button.offset_left = right - 40.0
+		_lab_button.icon = UiTheme.icon("restart" if lab else "flask")
+		_lab_button.tooltip_text = "실험실 나가기 (F6)" if lab else "마법 조합 실험실 (F6)"
 	if lab:
 		# 실험실: 조이스틱·하단 버튼·슬롯 아이콘·도움말을 숨기고 조합 패널만
 		if touch:
 			touch.set_enabled(false)
-		if _slot_box:
-			_slot_box.visible = false
+		if _slot_bar:
+			_slot_bar.visible = false
 		if _help_label:
 			_help_label.visible = false
 		lab_ui.open(is_mobile())
 	else:
-		if _slot_box:
-			_slot_box.visible = true
+		if _slot_bar:
+			_slot_bar.visible = true
+			_slot_bar.show_keys = not is_mobile()
 		if _help_label:
-			_help_label.visible = true
+			_help_label.visible = elapsed < HELP_SECONDS
 
 func set_loadout(i: int) -> void:
 	loadout_index = posmod(i, _loadouts.size())
@@ -361,6 +362,10 @@ func set_loadout(i: int) -> void:
 	runtime.clear_all()
 	runtime.set_loadout(_loadouts[loadout_index]["slots"])
 	_refresh_slot_icons()
+
+func _next_loadout() -> void:
+	set_loadout(loadout_index + 1)
+	popups.spawn_text(player.position + Vector2(0, -26), str(_loadouts[loadout_index]["name"]), UiTheme.GOLD)
 
 func restart() -> void:
 	_settle(true) # 도중에 그만둔 판도 그때까지 번 몫은 남는다
@@ -624,6 +629,7 @@ func toggle_pause() -> void:
 
 func set_debug_hud(on: bool) -> void:
 	debug_hud = on
+	_hud_label.visible = on
 	if touch and touch.debug_on != on:
 		touch.set_debug(on)
 	_layout_help()
@@ -672,18 +678,20 @@ func _check_screenshot() -> void:
 		get_tree().quit()
 
 func _update_bars() -> void:
-	hud_bars.level = level
-	hud_bars.xp_ratio = float(xp) / float(xp_next)
-	hud_bars.overload = runtime.overload_gauge
-	hud_bars.fx_rate = runtime.spawned_last_second
-	hud_bars.threshold = SpellRuntime.OVERLOAD_THRESHOLD
-	hud_bars.meltdown = runtime.meltdown
-	hud_bars.bump_combo(_combo)
+	hud_bars.set_level(level, float(xp) / float(xp_next))
+	hud_bars.set_hp(player.hp, ArenaPlayer.MAX_HP, player.god)
+	hud_bars.set_run(elapsed, kills)
+	hud_bars.set_combo(_combo)
+	if SpellRuntime.SHOW_OVERLOAD:
+		hud_bars.overload = runtime.overload_gauge
+		hud_bars.fx_rate = runtime.spawned_last_second
+		hud_bars.threshold = SpellRuntime.OVERLOAD_THRESHOLD
+		hud_bars.meltdown = runtime.meltdown
 	var b := enemies.boss
-	hud_bars.boss_ratio = b.hp / b.max_hp if b else -1.0
 	if b != _bar_boss: # 이름 문자열은 보스가 바뀔 때만 만든다
 		_bar_boss = b
 		hud_bars.boss_name = ("보스 " + str(MonsterData.TYPES[b.type]["name"])) if b else ""
+	hud_bars.set_boss(b.hp / b.max_hp if b else -1.0)
 
 # 난이도 시간표(MonsterData.STAGE_*)와 물결에 따라 적을 내보낸다
 func _spawn_enemies(delta: float) -> void:
@@ -804,7 +812,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			runtime.toggle_slot(k.physical_keycode - KEY_1)
 			_refresh_slot_icons()
 		KEY_TAB:
-			set_loadout(loadout_index + 1)
+			_next_loadout()
 		KEY_R:
 			restart()
 		KEY_F3:
@@ -839,36 +847,37 @@ func _build_hud() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UiTheme.get_theme()
 	layer.add_child(root)
 
 	hud_bars = HudBars.new()
 	root.add_child(hud_bars)
 
-	_hud_label = _make_label(8, Color("e0e0ff"))
-	_hud_label.position = Vector2(6, 26) # 위쪽은 경험치 바 / 레벨 / 과부하 게이지
+	_hud_label = _make_label(10, UiTheme.MUTED) # 개발용 수치 (F1 / DBG를 켰을 때만)
+	_hud_label.position = Vector2(6, 96)
+	_hud_label.visible = false
 	root.add_child(_hud_label)
 
-	_help_label = _make_label(7, Color(1, 1, 1, 0.6))
+	_help_label = _make_label(10, UiTheme.MUTED)
 	_help_label.text = HELP_KEYS
 	root.add_child(_help_label)
 
-	_center_label = _make_label(14, Color("ffd6e0"))
+	_center_label = _make_label(24, UiTheme.GOLD)
 	_center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_center_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_center_label.visible = false
 	root.add_child(_center_label)
 	_center_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	_slot_box = HBoxContainer.new()
-	_slot_box.add_theme_constant_override("separation", 6)
-	root.add_child(_slot_box)
-	_slot_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 6)
-	_slot_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_slot_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_slot_bar = SlotBar.new()
+	root.add_child(_slot_bar)
+	_slot_bar.slot_tapped.connect(func(i: int):
+		runtime.toggle_slot(i)
+		_refresh_slot_icons())
 
 	touch = TouchControls.new()
 	root.add_child(touch)
-	touch.loadout_pressed.connect(func(): set_loadout(loadout_index + 1))
+	touch.loadout_pressed.connect(_next_loadout)
 	touch.restart_pressed.connect(restart)
 	touch.debug_toggled.connect(set_debug_hud)
 	touch.god_pressed.connect(func(): set_god(not player.god))
@@ -887,12 +896,7 @@ func _build_hud() -> void:
 		open_tower())
 
 	# 화면 모드 전환 버튼 (두 모드 모두 오른쪽 위에 표시)
-	_mode_button = Button.new()
-	_mode_button.custom_minimum_size = Vector2(40, 40)
-	_mode_button.focus_mode = Control.FOCUS_NONE
-	_mode_button.add_theme_font_size_override("font_size", 10)
-	_mode_button.modulate = Color(1, 1, 1, 0.75)
-	_mode_button.tooltip_text = "모바일 / PC 화면 전환 (F2)"
+	_mode_button = UiTheme.icon_button("phone", "모바일 / PC 화면 전환 (F2)")
 	_mode_button.pressed.connect(toggle_mode)
 	root.add_child(_mode_button)
 	_mode_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -900,30 +904,18 @@ func _build_hud() -> void:
 	_mode_button.offset_top = 14 # 경험치 바 아래
 
 	# PC 전체화면 버튼 (모드 버튼 왼쪽, PC 모드에서만)
-	_fs_button = Button.new()
-	_fs_button.text = "전체"
-	_fs_button.custom_minimum_size = Vector2(40, 40)
-	_fs_button.focus_mode = Control.FOCUS_NONE
-	_fs_button.add_theme_font_size_override("font_size", 10)
-	_fs_button.modulate = Color(1, 1, 1, 0.75)
-	_fs_button.tooltip_text = "전체화면 (F11 / Alt+Enter)"
+	_fs_button = UiTheme.icon_button("expand", "전체화면 (F11 / Alt+Enter)")
 	_fs_button.pressed.connect(toggle_fullscreen)
 	root.add_child(_fs_button)
 	_fs_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_fs_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 6)
 	_fs_button.offset_top = 14
-	_fs_button.offset_right = -52
-	_fs_button.offset_left = -92
+	_fs_button.offset_right = -50
+	_fs_button.offset_left = -90
 	get_viewport().size_changed.connect(_on_window_resized)
 
 	# 마법 실험실 진입 버튼 (오른쪽 위, 모드 버튼 왼쪽)
-	_lab_button = Button.new()
-	_lab_button.text = "실험실"
-	_lab_button.custom_minimum_size = Vector2(44, 40)
-	_lab_button.focus_mode = Control.FOCUS_NONE
-	_lab_button.add_theme_font_size_override("font_size", 10)
-	_lab_button.modulate = Color(1, 1, 1, 0.75)
-	_lab_button.tooltip_text = "마법 조합 실험실 (F6)"
+	_lab_button = UiTheme.icon_button("flask", "마법 조합 실험실 (F6)")
 	_lab_button.pressed.connect(toggle_lab)
 	root.add_child(_lab_button)
 	_lab_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -951,64 +943,36 @@ func _layout_help() -> void:
 	_help_label.anchor_top = 1.0
 	_help_label.anchor_bottom = 1.0
 	_help_label.offset_left = 6.0
-	_help_label.offset_top = -reserved - 12.0
+	_help_label.offset_top = -reserved - 14.0
 	_help_label.offset_bottom = -reserved
 
-const HELP_KEYS := "WASD 이동 | 1~4 슬롯 끄기/켜기 | Tab 로드아웃 | R 재시작 | 휠/+- 줌 | F11 전체화면 | F1 디버그 | F2 모바일/PC | F6 실험실"
-const HELP_TOUCH := "드래그 이동 | 두 손가락 줌 | 주문 아이콘 탭: 끄기/켜기"
+const HELP_SECONDS := 20.0 # 조작 안내는 판이 시작되고 잠깐만 보여준다
+const HELP_KEYS := "WASD 이동 · 1~4 주문 끄기/켜기 · Tab 로드아웃 · R 재시작 · 휠 줌 · F1 디버그 · F2 화면 · F6 실험실"
+const HELP_TOUCH := "드래그 이동 · 두 손가락 줌 · 주문 칸을 눌러 끄기/켜기"
 
 func _make_label(size: int, color: Color) -> Label:
 	var l := Label.new()
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", 3)
+	UiTheme.text(l, size, color, true)
 	return l
 
 func _refresh_slot_icons() -> void:
-	if _slot_box == null:
-		return
-	for c in _slot_box.get_children():
-		c.queue_free()
-	_slot_icons.clear()
-	for s in runtime.slots:
-		var tr := TextureRect.new()
-		tr.texture = PixelEffectGenerator.get_or_bake(s.spell, 32)
-		tr.custom_minimum_size = Vector2(40, 40) # 모바일 최소 터치 크기
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		tr.mouse_filter = Control.MOUSE_FILTER_STOP
-		var idx := _slot_icons.size()
-		tr.gui_input.connect(func(ev: InputEvent):
-			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				runtime.toggle_slot(idx)
-				_refresh_slot_icons())
-		var star := int(s.spell.get("star", 0))
-		if star > 0:
-			var st := Label.new()
-			st.text = "★%d" % star
-			st.add_theme_font_size_override("font_size", 10)
-			st.add_theme_color_override("font_color", Color("ffd23f"))
-			st.add_theme_color_override("font_outline_color", Color.BLACK)
-			st.add_theme_constant_override("outline_size", 3)
-			st.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			tr.add_child(st)
-			st.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE)
-		_slot_box.add_child(tr)
-		_slot_icons.append(tr)
+	if _slot_bar:
+		_slot_bar.set_slots(runtime.slots)
 
+# 0.1초마다. 수치 글자는 디버그를 켰을 때만 만든다
 func _update_hud() -> void:
+	if not lab:
+		_slot_bar.update_cooldowns(runtime.slots)
+		if _help_label.visible != (elapsed < HELP_SECONDS):
+			_help_label.visible = elapsed < HELP_SECONDS
+	if not debug_hud:
+		return
 	var lines: Array[String] = []
-	lines.append("HP %d/%d" % [int(player.hp), int(ArenaPlayer.MAX_HP)])
-	lines.append("%02d:%02d   kills %d   enemies %d   FPS %d" % [floori(elapsed / 60.0), int(elapsed) % 60, kills, enemies.alive_count, Engine.get_frames_per_second()])
+	lines.append("enemies %d   FPS %d" % [enemies.alive_count, Engine.get_frames_per_second()])
 	lines.append("FX  spells %d/%d | vfx %d/%d | popups %d/%d" % [runtime.active_count, SpellRuntime.MAX_OBJECTS,
 		vfx.active_sprites, VfxPool.MAX_SPRITES, popups.active_count, DamagePopups.MAX_POPUPS])
 	lines.append("XP %d/%d   forged %d   shards %d" % [xp, xp_next, forge_count, shards])
-	if player.god:
-		lines.append("GOD MODE (no damage)")
-	if debug_hud:
-		_debug_lines(lines)
+	_debug_lines(lines)
 	lines.append("LOADOUT [%s]   %s" % [_loadouts[loadout_index]["name"], DisplayMode.mode_name(mode)])
 	for i in range(runtime.slots.size()):
 		var s := runtime.slots[i]
@@ -1017,10 +981,6 @@ func _update_hud() -> void:
 			str(sp["damage_per_hit"]), int(sp["proj_count"]) * int(sp["cast_count"]), CardDeck._sec(sp["cooldown"]),
 			_risk_text(sp["risk_tags"])])
 	_hud_label.text = "\n".join(lines)
-	for i in range(mini(_slot_icons.size(), runtime.slots.size())):
-		var s := runtime.slots[i]
-		var ready_t := 1.0 - clampf(s.cd / maxf(0.01, float(s.spell["cooldown"])), 0.0, 1.0)
-		_slot_icons[i].modulate = Color(1, 1, 1, 0.4 + 0.6 * ready_t) if s.enabled else Color(0.3, 0.3, 0.3, 0.6)
 
 func _risk_text(tags: Array) -> String:
 	var out := ""

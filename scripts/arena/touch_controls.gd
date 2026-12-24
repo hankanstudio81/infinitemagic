@@ -1,8 +1,8 @@
 # touch_controls.gd
 # 모바일(세로 화면) 터치 조작: HUD 아래부터 하단 버튼 줄 위까지 어디든 누르면
 # 그 자리에 가상 조이스틱이 생긴다(플로팅 조이스틱).
-# 하단 왼쪽 버튼 줄: LOAD(로드아웃) / R(재시작) / DBG(디버그 줄 열기)
-# DBG를 켜면 한 줄 더: GOD(무적) / II(일시정지) / +100(적 소환)
+# 하단 왼쪽 버튼 줄: 책(로드아웃) / 화살표(재시작) / 톱니(디버그 줄 열기)
+# 톱니를 켜면 한 줄 더: 무적 / 일시정지 / +100(적 소환) / LV+(즉시 레벨업)
 # 하단 오른쪽 슬롯 아이콘은 Arena에서 탭하면 켜기/끄기.
 # 데스크톱에서는 project.godot의 emulate_touch_from_mouse로 마우스 드래그로도 시험할 수 있다.
 class_name TouchControls
@@ -38,11 +38,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE # 버튼/슬롯 입력을 가로채지 않는다
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 6)
-	_debug_row = _row([["GOD", god_pressed], ["II", pause_pressed], ["+100", spawn_pressed], ["LV+", levelup_pressed]])
+	_debug_row = _row([["", "무적", god_pressed], ["pause", "일시정지", pause_pressed], ["", "+100", spawn_pressed], ["", "LV+", levelup_pressed]])
 	_debug_row.visible = false
 	rows.add_child(_debug_row)
-	var main_row := _row([["LOAD", loadout_pressed], ["R", restart_pressed]])
-	var dbg := _make_button("DBG")
+	var main_row := _row([["book", "로드아웃 바꾸기", loadout_pressed], ["restart", "다시 시작", restart_pressed]])
+	var dbg := _make_button("gear", "디버그 버튼")
 	dbg.toggle_mode = true
 	dbg.toggled.connect(set_debug)
 	main_row.add_child(dbg)
@@ -67,19 +67,24 @@ func _row(defs: Array) -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	for d in defs:
-		var b := _make_button(d[0])
-		var sig: Signal = d[1]
+		var b := _make_button(d[0], d[1])
+		var sig: Signal = d[2]
 		b.pressed.connect(func(): sig.emit())
 		box.add_child(b)
 	return box
 
-func _make_button(text: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(40, 40) # 모바일 최소 터치 크기
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 10)
-	b.modulate = Color(1, 1, 1, 0.75)
+# 아이콘이 없으면 글자 버튼
+func _make_button(icon: String, text: String) -> Button:
+	var b: Button
+	if icon != "":
+		b = UiTheme.icon_button(icon, text)
+	else:
+		b = Button.new()
+		b.text = text
+		b.custom_minimum_size = Vector2(44, 40) # 모바일 최소 터치 크기
+		b.focus_mode = Control.FOCUS_NONE
+		UiTheme.text(b, 10, UiTheme.TEXT)
+	b.modulate = Color(1, 1, 1, 0.85)
 	return b
 
 func bottom_reserved() -> float:
@@ -163,6 +168,10 @@ func _update_dir() -> void:
 func _draw() -> void:
 	if _finger == -1:
 		return
-	draw_circle(_origin, STICK_RADIUS, Color(1, 1, 1, 0.12))
-	draw_arc(_origin, STICK_RADIUS, 0.0, TAU, 32, Color(1, 1, 1, 0.35), 1.0)
-	draw_circle(_origin + direction * STICK_RADIUS, 9.0, Color(0.88, 0.67, 1.0, 0.6))
+	draw_circle(_origin, STICK_RADIUS, Color(0.08, 0.05, 0.14, 0.45))
+	draw_arc(_origin, STICK_RADIUS, 0.0, TAU, 32, Color(0.84, 0.68, 0.32, 0.7), 2.0)
+	var knob := (_origin + direction * STICK_RADIUS).round()
+	draw_circle(knob, 11.0, UiTheme.INK)
+	draw_circle(knob, 10.0, Color("7b4dd6"))
+	draw_circle(knob + Vector2(-2, -2), 6.0, Color("c79bff"))
+	draw_rect(Rect2(knob + Vector2(-5, -5), Vector2(3, 3)), Color("f6f0ff"))

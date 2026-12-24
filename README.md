@@ -11,9 +11,13 @@ Godot 4.7 · GDScript · Compatibility 렌더러 · 360×640 세로 픽셀 뷰�
 - 기준 해상도 640x360 → 720p 2배, 1080p 3배, 1440p 4배, 4K 6배 정수 배율. PC는 `canvas_items` 스트레치라 글자·UI가 실제 해상도로 선명
 - 줌은 화면 픽셀 기준 정수 배율로 스냅(1080p 기본 월드 1px = 4px), 휠/+-는 한 칸씩
 
+## UI 모양 (scripts/arena/ui_theme.gd)
+- 패널·버튼·카드·막대·아이콘은 시트 한 장 `assets/sprites/ui/ui.png`. 고칠 때는 `art/ui/ui_sheet.py`를 고쳐 다시 만든다 (탑 화면 그림은 `art/ui/tower_sheet.py`)
+- 새 UI는 `UiTheme`의 스타일을 쓰고, 글자 크기는 10 / 12 / 20 / 24만 쓴다 (도트 폰트가 또렷한 크기)
+
 ## 한글 표시 (scripts/arena/ui_font.gd)
-- 게임 내 문구는 한글. `assets/fonts/`에 한글 폰트 파일(OFL 등 재배포 가능)이 있으면 그것을 쓰고, 없으면 OS 한글 폰트(맑은 고딕 등)를 쓴다
-- **웹(itch.io) 빌드는 시스템 폰트를 못 쓰므로 `assets/fonts/`에 폰트 파일이 있어야 한글이 보인다**
+- `assets/fonts/`의 도트 폰트 Galmuri(OFL-1.1, `OFL.txt`)를 쓴다. 시스템 폰트가 없는 웹 빌드에서도 쓸 수 있다
+- 한글 2,350자 + 영문·기호만 남긴 파일이다. 다시 만들기: `python tools/make_fonts.py <galmuri/dist 폴더>`
 
 ## 몬스터 (scripts/arena/monster_data.gd)
 - 속성(원소 또는 무속성), 특성, 종족, 공격 타입, 크기, 등급을 데이터로 정의
@@ -57,7 +61,7 @@ Godot 4.7 · GDScript · Compatibility 렌더러 · 360×640 세로 픽셀 뷰�
   - ★당 시전 무게 +2 (쿨다운이 조금 늘어남). 형태·주 원소를 바꾸면 해당 숙련 초기화(경고 표시). 레시피의 `el_rank`/`form_rank`, cache_key 끝 `|R원소,형태`
 - **분해/다시 뽑기**: 고른 카드 분해 → 장당 조각 ◆1, ◆2로 트레이 다시 뽑기, 건너뛰기 ◆+1. 조각은 런 동안 유지
 - 조작: 모바일 탭(등장 0.35초 동안은 오입력 방지로 잠금) / PC 클릭, 숫자키 1~5 카드, Q/E 대상, Enter 확정, Backspace 비우기, X 분해, R 다시 뽑기
-- 로드아웃 0번 `Fresh Run`(그림자 화살 1개)이 기본 시작. F4 / 모바일 DBG→LV+ 로 즉시 레벨업
+- 로드아웃 0번 `Fresh Run`(그림자 화살 1개)이 기본 시작. F4 / 모바일 톱니→LV+ 로 즉시 레벨업
 - 스크린샷용 인자: `--levelup --target=N --picks=0,1,2 --tray=el:2,form:1,mod:power --rank=2,2 --shards=3`
 
 ## 타격감 / 과부하
@@ -100,7 +104,7 @@ Godot_v4.7-stable_win64_console.exe --headless --path . res://scenes/tests/arena
 
 ## 수동 테스트 단축키
 - F1 디버그 HUD(시스템별 ms, 회수/생략 수, 트리거·반응 카운터) · G 무적 · P 일시정지 · F3 적 100마리 · F4 즉시 레벨업
-- 모바일: 하단 DBG 버튼 → GOD / II / +100 버튼 줄
+- 모바일: 하단 톱니 버튼 → 무적 / 일시정지 / +100 / LV+ 버튼 줄
 - 마나는 없다. 카드를 많이 붙인 주문일수록 쿨다운이 길어진다 (`SpellCompiler`: 시전 무게 / 60초당, 최대 5초)
 
 ## 구조

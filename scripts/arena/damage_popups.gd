@@ -15,6 +15,7 @@ class PopEntry:
 	var text := ""
 	var color := Color.WHITE
 	var size := 8
+	var font: Font = UiFont.F7
 	var width := 0.0 # 생성 시 한 번만 측정 (매 프레임 문자열 폭 계산 제거)
 	var order := 0
 	var pop := 0.4   # 등장 순간 확대량
@@ -26,7 +27,6 @@ var recycled_total := 0
 var _pool: Array[PopEntry] = []
 var _free: Array[int] = []
 var _order := 0
-var _font: Font
 var _rr := 0
 var dropped_small := 0
 var last_us := 0
@@ -34,7 +34,6 @@ var draw_us := 0
 var lite := false # 과부하 상한: 치명타·처치 숫자만 보여준다
 
 func _ready() -> void:
-	_font = ThemeDB.fallback_font
 	for i in range(MAX_POPUPS):
 		_pool.append(PopEntry.new())
 		_free.append(MAX_POPUPS - 1 - i)
@@ -60,7 +59,7 @@ func spawn(pos: Vector2, amount: float, color: Color, crit := false, small := fa
 		p.shake = true
 	elif kill:
 		p.pop = 0.65
-		p.size += 2
+		_set_size(p, 16 if p.size >= 12 else 12)
 		p.color = color.lerp(Color.WHITE, 0.45)
 		p.width = _text_width(p.text, p.size)
 
@@ -85,13 +84,17 @@ func _spawn_entry(pos: Vector2, amount: float, color: Color, crit := false, smal
 	p.life = LIFE
 	p.text = str(int(round(amount)))
 	p.color = color
-	p.size = 7 if small else (14 if crit else 10)
+	# 도트 폰트가 또렷한 크기만: 작은 숫자 8, 보통 10, 100 이상 12, 치명타 16 (100 이상 20)
+	var big := amount >= 100.0
+	_set_size(p, 8 if small else ((20 if big else 16) if crit else (12 if big else 10)))
 	p.pop = 0.4
 	p.shake = false
-	if amount >= 100.0 and not small:
-		p.size += 3
 	p.width = _text_width(p.text, p.size)
 	return p
+
+func _set_size(p: PopEntry, fs: int) -> void:
+	p.size = fs
+	p.font = UiFont.at(fs)
 
 # 숫자 폭 캐시: 같은 숫자·크기는 폰트 측정을 다시 하지 않는다 (적중마다 호출되는 경로)
 var _width_cache := {}
@@ -101,7 +104,7 @@ func _text_width(text: String, fs: int) -> float:
 	if w == null:
 		if _width_cache.size() > 2048:
 			_width_cache.clear()
-		w = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		w = UiFont.at(fs).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		_width_cache[key] = w
 	return w
 
@@ -109,9 +112,9 @@ func spawn_text(pos: Vector2, text: String, color: Color) -> void:
 	var p := _spawn_entry(pos, 0.0, color)
 	if p:
 		p.text = text
-		p.size = 11
+		_set_size(p, 12)
 		p.vel = Vector2(0, -35)
-		p.width = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, p.size).x
+		p.width = p.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, p.size).x
 
 var _dirty := false
 
@@ -156,7 +159,7 @@ func _draw() -> void:
 			at_pos.x += sin(t * 120.0) * 1.5 # 치명타: 짧게 부르르
 		draw_set_transform(at_pos.round(), 0.0, Vector2(pop, pop))
 		var at := Vector2(-p.width * 0.5, 0).round()
-		draw_string_outline(_font, at, p.text, HORIZONTAL_ALIGNMENT_LEFT, -1, p.size, 3, Color(0, 0, 0, col.a))
-		draw_string(_font, at, p.text, HORIZONTAL_ALIGNMENT_LEFT, -1, p.size, col)
+		draw_string_outline(p.font, at, p.text, HORIZONTAL_ALIGNMENT_LEFT, -1, p.size, 2, Color(0, 0, 0, col.a))
+		draw_string(p.font, at, p.text, HORIZONTAL_ALIGNMENT_LEFT, -1, p.size, col)
 	draw_set_transform(Vector2.ZERO)
 	draw_us = Time.get_ticks_usec() - t0

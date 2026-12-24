@@ -20,12 +20,12 @@ const MAX_TRAY := 5
 const ARM_DELAY := 0.35 # 조이스틱을 끌던 손가락이 떨어지며 카드가 눌리는 오입력 방지
 
 const TYPE_COLORS := {
-	"form": Color("c77dff"), "element": Color("5ce1e6"), "modifier": Color("80ed99"), "trigger": Color("ff6b6b"),
+	"form": Color("c79bff"), "element": Color("5ce1e6"), "modifier": Color("80ed99"), "trigger": Color("ff6b6b"),
 }
 const TYPE_LABELS := {"form": "형태", "element": "원소", "modifier": "변형자", "trigger": "트리거"}
 const RISK_TAGS := ["OVERLOAD_RISK", "SELF_HP_COST", "SELF_HIT_RISK", "SLOW_CAST", "TRIGGER_DEPTH_LIMIT", "DEAD_MODS", "RANK_RESET"]
 const GOOD_TAGS := ["STAR_UP", "EVOLVED"]
-const GOLD := Color(1.0, 0.85, 0.3)
+const MOD_TYPES := ["modifier", "trigger"]
 
 class Chip:
 	var panel: PanelContainer
@@ -34,6 +34,7 @@ class Chip:
 
 class CardView:
 	var panel: PanelContainer
+	var icon: TextureRect
 	var kind: Label
 	var title: Label
 	var desc: Label
@@ -64,6 +65,7 @@ var _forge_btn: Button
 var _clear_btn: Button
 var _skip_btn: Button
 var _shard_label: Label
+var _shard_box: HBoxContainer
 var _tools_row: HBoxContainer
 var _btn_row: HBoxContainer
 var _scrap_btn: Button
@@ -79,7 +81,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.01, 0.08, 0.92)
+	dim.color = UiTheme.DIM_BG
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -96,12 +98,12 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_col.add_child(head)
-	_title = _label(13, Color("ffd6e0"))
+	_title = _label(12, UiTheme.GOLD)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
-	_counter = _label(12, GOLD)
+	_counter = _label(12, UiTheme.GOLD)
 	head.add_child(_counter)
-	_hint = _label(10, Color(1, 1, 1, 0.75))
+	_hint = _label(10, UiTheme.MUTED)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_col.add_child(_hint)
 
@@ -115,30 +117,27 @@ func _ready() -> void:
 
 	# 미리보기
 	var pv := PanelContainer.new()
-	pv.add_theme_stylebox_override("panel", _box(Color(0.07, 0.05, 0.13, 0.95), Color(1, 1, 1, 0.25), 1))
 	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_col.add_child(pv)
 	var ph := HBoxContainer.new()
 	ph.add_theme_constant_override("separation", 6)
 	ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pv.add_child(ph)
-	_cur_icon = _icon(24)
-	ph.add_child(_cur_icon)
-	var arrow := _label(10, Color(1, 1, 1, 0.6))
-	arrow.text = ">"
+	_cur_icon = _framed_icon(ph, false)
+	var arrow := _label(12, UiTheme.GOLD)
+	arrow.text = "▶"
 	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ph.add_child(arrow)
-	_new_icon = _icon(40)
-	ph.add_child(_new_icon)
+	_new_icon = _framed_icon(ph, true)
 	var pt := VBoxContainer.new()
 	pt.add_theme_constant_override("separation", 1)
 	pt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ph.add_child(pt)
-	_name = _label(12, GOLD)
+	_name = _label(12, UiTheme.GOLD)
 	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pt.add_child(_name)
-	_stats = _label(10, Color("fff3b0"))
+	_stats = _label(10, UiTheme.TEXT)
 	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pt.add_child(_stats)
 	_tags = RichTextLabel.new()
@@ -146,7 +145,6 @@ func _ready() -> void:
 	_tags.fit_content = true
 	_tags.scroll_active = false
 	_tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tags.add_theme_font_size_override("normal_font_size", 10)
 	pt.add_child(_tags)
 
 	# 재료 트레이
@@ -164,10 +162,16 @@ func _ready() -> void:
 	tools.add_theme_constant_override("separation", 6)
 	tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_col.add_child(tools)
-	_shard_label = _label(12, Color("7fdbff"))
-	_shard_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shard_box = HBoxContainer.new()
+	_shard_box.add_theme_constant_override("separation", 3)
+	_shard_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tools.add_child(_shard_box)
+	var si := _icon(12)
+	si.texture = UiTheme.icon("shard")
+	_shard_box.add_child(si)
+	_shard_label = _label(12, UiTheme.CYAN)
 	_shard_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tools.add_child(_shard_label)
+	_shard_box.add_child(_shard_label)
 	_scrap_btn = _button("분해", scrap_picks)
 	_reroll_btn = _button("다시 뽑기", reroll)
 	_scrap_btn.custom_minimum_size.x = 84
@@ -185,17 +189,14 @@ func _ready() -> void:
 	_skip_btn = _button("건너뛰기", skip)
 	_forge_btn = _button("합성 확정", confirm)
 	_forge_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_forge_btn.add_theme_font_size_override("font_size", 13)
+	_forge_btn.theme_type_variation = "PrimaryButton"
 	for b in [_clear_btn, _skip_btn, _forge_btn]:
 		btns.add_child(b)
 
 # ---------------------------------------------------------------- 위젯
 func _label(size: int, color: Color) -> Label:
 	var l := Label.new()
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", 2)
+	UiTheme.text(l, size, color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -209,23 +210,22 @@ func _icon(s: int) -> TextureRect:
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return t
 
-func _box(bg: Color, border: Color, w: int) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(w)
-	sb.content_margin_left = 5
-	sb.content_margin_right = 5
-	sb.content_margin_top = 3
-	sb.content_margin_bottom = 3
-	return sb
+# 칸 테두리 안에 32x32 주문 그림을 1배로 (도트가 뭉개지지 않게)
+func _framed_icon(parent: Control, selected: bool) -> TextureRect:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.slot(selected))
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(p)
+	var t := _icon(32)
+	p.add_child(t)
+	return t
 
 func _button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(56, 40) # 모바일 최소 터치 크기
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 11)
 	b.pressed.connect(cb)
 	return b
 
@@ -239,7 +239,7 @@ func _make_chip(parent: Control, i: int) -> Chip:
 	h.add_theme_constant_override("separation", 2)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.panel.add_child(h)
-	c.icon = _icon(20)
+	c.icon = _icon(32)
 	h.add_child(c.icon)
 	c.label = _label(10, Color.WHITE)
 	c.label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -259,14 +259,27 @@ func _make_card(i: int) -> CardView:
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(top)
-	v.kind = _label(9, Color.WHITE)
+	v.kind = _label(10, Color.WHITE)
 	v.kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(v.kind)
-	v.badge = _label(10, GOLD)
+	v.badge = _label(10, UiTheme.GOLD)
 	top.add_child(v.badge)
-	v.title = _label(12, Color.WHITE)
-	col.add_child(v.title)
-	v.desc = _label(9, Color(1, 1, 1, 0.75))
+	var gap := Control.new() # 종류 띠 아래 선만큼 띄운다
+	gap.custom_minimum_size.y = 3
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(gap)
+	var mid := HBoxContainer.new()
+	mid.add_theme_constant_override("separation", 3)
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(mid)
+	v.icon = _icon(32)
+	mid.add_child(v.icon)
+	v.title = _label(12, UiTheme.TEXT)
+	v.title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v.title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mid.add_child(v.title)
+	v.desc = _label(10, UiTheme.MUTED)
 	v.desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(v.desc)
 	return v
@@ -370,7 +383,7 @@ func reroll() -> void:
 func _warn(msg: String) -> void:
 	_flash_t = 0.6
 	_hint.text = msg
-	_hint.add_theme_color_override("font_color", Color(1.0, 0.45, 0.45))
+	_hint.add_theme_color_override("font_color", UiTheme.DANGER)
 
 # ---------------------------------------------------------------- 배치
 func _layout() -> void:
@@ -380,18 +393,18 @@ func _layout() -> void:
 	# 모바일: 분해/다시 뽑기를 별도 줄(세로 여유) / PC: 하단 버튼 줄에 합쳐 세로 360에 맞춘다
 	var host: HBoxContainer = _tools_row if _mobile else _btn_row
 	var k := 0
-	for n in [_shard_label, _scrap_btn, _reroll_btn]:
+	for n in [_shard_box, _scrap_btn, _reroll_btn]:
 		if n.get_parent() != host:
 			n.reparent(host)
 		host.move_child(n, k)
 		k += 1
-	_shard_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _mobile else Control.SIZE_SHRINK_BEGIN
+	_shard_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _mobile else Control.SIZE_SHRINK_BEGIN
 	_tools_row.visible = _mobile
 	var cols := 3 if _mobile else MAX_TRAY
 	_grid.columns = cols
 	var cw := (w - 5.0 * (cols - 1)) / cols
 	for v in _views:
-		v.panel.custom_minimum_size = Vector2(cw, 62 if _mobile else 64)
+		v.panel.custom_minimum_size = Vector2(cw, 86 if _mobile else 84)
 	var n_chips := recipes.size() + (1 if can_new() else 0)
 	var chip_w := (w - 4.0 * (n_chips - 1)) / n_chips
 	for i in range(_chips.size()):
@@ -404,7 +417,7 @@ func _refresh() -> void:
 	_title.text = "레벨 %d  주문 합성" % level
 	_counter.text = "선택한 카드: %d / %d" % [picks.size(), CardDeck.MAX_PICKS]
 	if _flash_t <= 0.0:
-		_hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+		_hint.add_theme_color_override("font_color", UiTheme.MUTED)
 		_hint.text = _default_hint()
 
 	# 대상 칩
@@ -416,8 +429,7 @@ func _refresh() -> void:
 		if not c.panel.visible:
 			continue
 		var sel := i == target
-		c.panel.add_theme_stylebox_override("panel", _box(Color(0.22, 0.15, 0.35) if sel else Color(0.08, 0.06, 0.14),
-			GOLD if sel else Color(1, 1, 1, 0.3), 2 if sel else 1))
+		c.panel.add_theme_stylebox_override("panel", UiTheme.slot(sel))
 		if exists:
 			var sp := SpellCompiler.compile(recipes[i])
 			c.icon.texture = PixelEffectGenerator.get_or_bake(sp, 32)
@@ -436,7 +448,7 @@ func _refresh() -> void:
 		_new_icon.texture = PixelEffectGenerator.get_or_bake(result["after"], 32)
 		_new_icon.modulate = Color.WHITE
 		_name.text = result["name"]
-		_stats.text = "\n".join(result["lines"])
+		_stats.text = _stat_text(result["lines"])
 		# 특성(회색) + 반응·위험 태그를 한 줄에
 		_tags.text = "[color=#b8b0d0]%s[/color]  %s" % [CardDeck.trait_text(result["after"]), _tags_bbcode(result["tags"])]
 		_tags.visible = true
@@ -446,7 +458,7 @@ func _refresh() -> void:
 		_name.text = ("새 주문 (슬롯 %d)" % (recipes.size() + 1)) if before.is_empty() else CardDeck.auto_name(before)
 		_stats.text = "> " + str(result["reason"])
 		if not before.is_empty():
-			_stats.text = "\n".join(CardDeck.preview_lines({}, before)) + "\n> " + str(result["reason"])
+			_stats.text = _stat_text(CardDeck.preview_lines({}, before)) + "\n> " + str(result["reason"])
 		_tags.visible = false
 
 	# 트레이
@@ -459,28 +471,50 @@ func _refresh() -> void:
 		v.panel.visible = true
 		var order := picks.find(i)
 		var col: Color = TYPE_COLORS.get(c["type"], Color.WHITE)
-		v.panel.add_theme_stylebox_override("panel", _box(col.darkened(0.55) if order >= 0 else Color(0.08, 0.06, 0.14, 0.97),
-			GOLD if order >= 0 else col, 3 if order >= 0 else 1))
+		v.panel.add_theme_stylebox_override("panel", UiTheme.card(c["type"], order >= 0))
+		v.icon.texture = _card_icon(c, base)
 		v.kind.text = ("%d " % (i + 1) if not _mobile else "") + TYPE_LABELS.get(c["type"], "")
 		v.kind.add_theme_color_override("font_color", col)
 		v.title.text = c["title"]
 		v.desc.text = c["desc"]
 		if _is_mastery_card(base, c):
 			v.desc.text = "보유 중 → 숙련 ★+1"
-			v.desc.add_theme_color_override("font_color", GOLD)
+			v.desc.add_theme_color_override("font_color", UiTheme.GOLD)
 		else:
-			v.desc.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+			v.desc.add_theme_color_override("font_color", UiTheme.MUTED)
 		v.badge.text = "#%d" % (order + 1) if order >= 0 else ""
 		v.panel.modulate = Color(1, 1, 1, 0.55) if _arm_t > 0.0 else Color.WHITE
 
 	_forge_btn.disabled = not result["valid"]
 	_forge_btn.text = ("새 주문 합성" if is_new_target() else "합성 확정") + (" (%d장)" % picks.size() if picks.size() > 0 else "")
 	_clear_btn.disabled = picks.is_empty()
-	_shard_label.text = "조각 ◆%d" % shards
+	_shard_label.text = "조각 %d" % shards
 	_scrap_btn.text = "분해 +◆%d" % picks.size() if not picks.is_empty() else "분해"
 	_scrap_btn.disabled = picks.is_empty()
 	_reroll_btn.text = "다시 뽑기 ◆%d" % CardDeck.REROLL_COST
 	_reroll_btn.disabled = shards < CardDeck.REROLL_COST
+
+# 세로 화면은 한 줄에 하나, 가로 화면은 세로가 짧으므로 한 줄에 둘씩
+func _stat_text(lines: Array) -> String:
+	if _mobile:
+		return "\n".join(lines)
+	var out := ""
+	for i in range(lines.size()):
+		out += str(lines[i]) + ("     " if i % 2 == 0 else "\n")
+	return out.strip_edges()
+
+# 카드 그림: 원소 = 그 원소의 구체, 형태 = 대상 주문 원소로 그린 그 형태 (주문 그림을 그대로 쓴다), 나머지 = 아이콘
+func _card_icon(c: Dictionary, base: Dictionary) -> Texture2D:
+	var type: String = c["type"]
+	if MOD_TYPES.has(type):
+		return UiTheme.icon(str(c["value"]))
+	var sp := {}
+	if type == "element":
+		sp = {"elements": [int(c["value"])], "form": SpellCompiler.Form.ORB}
+	else:
+		var els: Array = base.get("elements", [])
+		sp = {"elements": [int(els[0]) if not els.is_empty() else SpellCompiler.Element.SHADOW], "form": int(c["value"])}
+	return PixelEffectGenerator.get_or_bake(sp, 32)
 
 # 대상 주문이 이미 가진 원소/형태 → 숙련 카드
 static func _is_mastery_card(base: Dictionary, c: Dictionary) -> bool:
